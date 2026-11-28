@@ -8,3 +8,8 @@ spring:
   jpa:
     hibernate:
       ddl-auto: create-drop
+
+rumi:
+  messaging:
+    # No RabbitMQ in dev: the outbox relay logs the events instead of publishing them.
+    enabled: false

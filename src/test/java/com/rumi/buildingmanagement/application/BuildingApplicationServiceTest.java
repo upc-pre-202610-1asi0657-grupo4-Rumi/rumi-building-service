@@ -1,6 +1,8 @@
 package com.rumi.buildingmanagement.application;
 
 import com.rumi.buildingmanagement.BuildingFixtures;
+import com.rumi.buildingmanagement.domain.event.BuildingEventOutbox;
+import com.rumi.buildingmanagement.domain.event.BuildingRegistered;
 import com.rumi.buildingmanagement.domain.model.Building;
 import com.rumi.buildingmanagement.domain.model.BuildingStatus;
 import com.rumi.buildingmanagement.domain.model.InvitationStatus;
@@ -11,9 +13,12 @@ import com.rumi.buildingmanagement.domain.model.SensorType;
 import com.rumi.buildingmanagement.domain.repository.BuildingRepository;
 import org.junit.jupiter.api.Test;
 
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.UUID;
@@ -28,9 +33,34 @@ class BuildingApplicationServiceTest {
     private final InMemorySensorRepository sensorRepository = new InMemorySensorRepository();
     private final InMemoryResidentInvitationRepository invitationRepository =
             new InMemoryResidentInvitationRepository();
+    private static final Instant NOW = Instant.parse("2026-11-28T06:00:00Z");
+
     private final Deque<String> codes = new ArrayDeque<>();
+    private final List<BuildingRegistered> outbox = new ArrayList<>();
+    private final BuildingEventOutbox eventOutbox = outbox::add;
     private final BuildingApplicationService service = new BuildingApplicationService(
-            repository, sensorRepository, invitationRepository, codes::removeFirst);
+            repository, sensorRepository, invitationRepository, codes::removeFirst, eventOutbox,
+            Clock.fixed(NOW, ZoneOffset.UTC));
+
+    @Test
+    void registeringABuildingAddsBuildingRegisteredToTheOutbox() {
+        Building building = service.registerBuilding(BuildingFixtures.pendingBuilding());
+
+        assertThat(outbox).singleElement().satisfies(event -> {
+            assertThat(event.eventId()).isNotNull();
+            assertThat(event.buildingId()).isEqualTo(building.getId());
+            assertThat(event.administratorId()).isEqualTo(BuildingFixtures.ADMINISTRATOR_ID);
+            assertThat(event.occurredAt()).isEqualTo(NOW);
+        });
+    }
+
+    @Test
+    void eachRegistrationGetsItsOwnEventId() {
+        service.registerBuilding(BuildingFixtures.pendingBuilding());
+        service.registerBuilding(BuildingFixtures.pendingBuilding());
+
+        assertThat(outbox).extracting(BuildingRegistered::eventId).doesNotHaveDuplicates().hasSize(2);
+    }
 
     @Test
     void registersAndFindsABuildingThroughTheDomainRepository() {

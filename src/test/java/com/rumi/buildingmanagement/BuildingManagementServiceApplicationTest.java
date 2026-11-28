@@ -6,6 +6,8 @@ import com.rumi.buildingmanagement.domain.model.BuildingStatus;
 import com.rumi.buildingmanagement.domain.model.Sensor;
 import com.rumi.buildingmanagement.domain.model.SensorStatus;
 import com.rumi.buildingmanagement.domain.model.SensorType;
+import com.rumi.buildingmanagement.infrastructure.messaging.outbox.OutboxRelay;
+import com.rumi.buildingmanagement.infrastructure.messaging.outbox.SpringDataOutboxEventRepository;
 import com.rumi.buildingmanagement.infrastructure.seed.DevDataSeeder;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.Test;
@@ -74,9 +76,39 @@ class BuildingManagementServiceApplicationTest {
                 .andExpect(jsonPath("$.errors.name").value("must not be blank"));
     }
 
+    @Autowired
+    private SpringDataOutboxEventRepository outboxEvents;
+
+    @Autowired
+    private OutboxRelay outboxRelay;
+
+    @Test
+    void aRegisteredBuildingGoesThroughTheOutboxWithTheLoggingPublisherOfTheDevProfile() throws Exception {
+        String buildingId = JsonPath.read(mockMvc.perform(post("/api/v1/buildings")
+                        .header("X-User-Id", BuildingFixtures.ADMINISTRATOR_ID.toString())
+                        .header("X-Role", "ADMINISTRATOR")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(BuildingFixtures.BUILDING_JSON))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(), "$.id");
+
+        // The scheduled relay may have published it already; this run covers the H2 query either way.
+        outboxRelay.relayBatch();
+
+        assertThat(outboxEvents.findAll())
+                .filteredOn(event -> event.getAggregateId().toString().equals(buildingId))
+                .singleElement()
+                .satisfies(event -> {
+                    assertThat(event.getEventType()).isEqualTo("BuildingRegistered");
+                    assertThat(event.getPublishedAt()).isNotNull();
+                });
+    }
+
     @Test
     void activatingTheFirstSensorOfANewBuildingActivatesItEndToEnd() throws Exception {
         String buildingId = JsonPath.read(mockMvc.perform(post("/api/v1/buildings")
+                        .header("X-User-Id", BuildingFixtures.ADMINISTRATOR_ID.toString())
+                        .header("X-Role", "ADMINISTRATOR")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(BuildingFixtures.BUILDING_JSON))
                 .andExpect(status().isCreated())

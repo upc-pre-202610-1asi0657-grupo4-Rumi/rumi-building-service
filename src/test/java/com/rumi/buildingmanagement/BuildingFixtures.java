@@ -18,8 +18,7 @@ public final class BuildingFixtures {
               "address": "Av. Larco 1234, Miraflores",
               "floors": 12,
               "constructionYear": 2015,
-              "units": 48,
-              "administratorUserId": "c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f"
+              "units": 48
             }""";
 
     private BuildingFixtures() {

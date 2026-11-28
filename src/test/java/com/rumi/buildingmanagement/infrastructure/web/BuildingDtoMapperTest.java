@@ -18,9 +18,9 @@ class BuildingDtoMapperTest {
         BuildingDtoMapper mapper = new BuildingDtoMapper();
         UUID buildingId = UUID.randomUUID();
         BuildingRequestDto request = new BuildingRequestDto(
-                "Torre Miraflores", "Av. Larco 1234, Miraflores", 12, 2015, 48, BuildingFixtures.ADMINISTRATOR_ID);
+                "Torre Miraflores", "Av. Larco 1234, Miraflores", 12, 2015, 48);
 
-        Building building = mapper.toDomain(buildingId, request);
+        Building building = mapper.toDomain(buildingId, request, BuildingFixtures.ADMINISTRATOR_ID);
         BuildingResponseDto response = mapper.toResponse(building);
 
         assertThat(building.getId()).isEqualTo(buildingId);

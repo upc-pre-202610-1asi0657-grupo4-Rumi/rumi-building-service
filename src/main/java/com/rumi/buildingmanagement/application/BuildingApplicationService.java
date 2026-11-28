@@ -1,5 +1,7 @@
 package com.rumi.buildingmanagement.application;
 
+import com.rumi.buildingmanagement.domain.event.BuildingEventOutbox;
+import com.rumi.buildingmanagement.domain.event.BuildingRegistered;
 import com.rumi.buildingmanagement.domain.model.Building;
 import com.rumi.buildingmanagement.domain.model.ResidentInvitation;
 import com.rumi.buildingmanagement.domain.model.Sensor;
@@ -12,6 +14,7 @@ import com.rumi.buildingmanagement.domain.service.InvitationCodeGenerator;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -27,17 +30,23 @@ public class BuildingApplicationService {
     private final SensorRepository sensorRepository;
     private final ResidentInvitationRepository invitationRepository;
     private final InvitationCodeGenerator invitationCodeGenerator;
+    private final BuildingEventOutbox eventOutbox;
+    private final Clock clock;
 
     public BuildingApplicationService(
             BuildingRepository buildingRepository,
             SensorRepository sensorRepository,
             ResidentInvitationRepository invitationRepository,
-            InvitationCodeGenerator invitationCodeGenerator
+            InvitationCodeGenerator invitationCodeGenerator,
+            BuildingEventOutbox eventOutbox,
+            Clock clock
     ) {
         this.buildingRepository = buildingRepository;
         this.sensorRepository = sensorRepository;
         this.invitationRepository = invitationRepository;
         this.invitationCodeGenerator = invitationCodeGenerator;
+        this.eventOutbox = eventOutbox;
+        this.clock = clock;
     }
 
     public Optional<Building> findBuildingById(UUID buildingId) {
@@ -59,9 +68,15 @@ public class BuildingApplicationService {
         return buildingRepository.findByAdministratorUserId(administratorUserId);
     }
 
+    /**
+     * Stores the building and, in the same transaction, the BuildingRegistered event in the outbox, so that IAM
+     * links the administrator to the building even if the broker is down right now.
+     */
     @Transactional
     public Building registerBuilding(Building building) {
-        return buildingRepository.save(building);
+        Building saved = buildingRepository.save(building);
+        eventOutbox.add(BuildingRegistered.of(saved, UUID.randomUUID(), clock.instant()));
+        return saved;
     }
 
     @Transactional

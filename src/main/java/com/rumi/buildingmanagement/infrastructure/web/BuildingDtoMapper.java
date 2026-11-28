@@ -11,7 +11,7 @@ import java.util.UUID;
 @Component
 public class BuildingDtoMapper {
 
-    public Building toDomain(UUID buildingId, BuildingRequestDto request) {
+    public Building toDomain(UUID buildingId, BuildingRequestDto request, UUID administratorUserId) {
         BuildingProfile profile = new BuildingProfile(
                 request.name(),
                 request.address(),
@@ -19,7 +19,7 @@ public class BuildingDtoMapper {
                 request.constructionYear(),
                 request.units()
         );
-        return Building.register(buildingId, profile, request.administratorUserId());
+        return Building.register(buildingId, profile, administratorUserId);
     }
 
     public BuildingResponseDto toResponse(Building building) {
