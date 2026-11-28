@@ -1,0 +1,31 @@
+package com.rumi.buildingmanagement.infrastructure.messaging.rabbitmq;
+
+import com.rumi.buildingmanagement.domain.event.BuildingRegistered;
+import org.springframework.amqp.core.TopicExchange;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+/**
+ * Exchange of the Building Management events. Building does not declare queues: each consumer declares and binds
+ * its own (for example, rumi.iam.building-registered).
+ */
+@Configuration
+public class BuildingMessagingConfiguration {
+
+    public static final String EXCHANGE = "rumi.building-management.events";
+    public static final String BUILDING_REGISTERED_ROUTING_KEY = "building-management.building.registered";
+    /** Contract only: published once residents can accept an invitation. */
+    public static final String RESIDENT_JOINED_ROUTING_KEY = "building-management.resident.joined";
+
+    @Bean
+    public TopicExchange buildingManagementEventsExchange() {
+        return new TopicExchange(EXCHANGE, true, false);
+    }
+
+    static String routingKeyFor(String eventType) {
+        if (BuildingRegistered.EVENT_TYPE.equals(eventType)) {
+            return BUILDING_REGISTERED_ROUTING_KEY;
+        }
+        throw new IllegalArgumentException("No routing key for event type " + eventType);
+    }
+}

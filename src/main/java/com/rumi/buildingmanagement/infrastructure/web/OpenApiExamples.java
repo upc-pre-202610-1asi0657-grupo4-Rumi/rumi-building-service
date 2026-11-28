@@ -13,8 +13,7 @@ final class OpenApiExamples {
               "address": "Av. Larco 1234, Miraflores",
               "floors": 12,
               "constructionYear": 2015,
-              "units": 48,
-              "administratorUserId": "c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f"
+              "units": 48
             }""";
 
     static final String BUILDING_RESPONSE = """
@@ -68,6 +67,24 @@ final class OpenApiExamples {
               "status": 400,
               "detail": "Failed to convert 'buildingId' with value: 'not-a-uuid'",
               "instance": "/api/v1/buildings/not-a-uuid"
+            }""";
+
+    static final String MISSING_USER_ID_ERROR = """
+            {
+              "type": "about:blank",
+              "title": "Unauthorized",
+              "status": 401,
+              "detail": "The request has no valid X-User-Id header from the API gateway",
+              "instance": "/api/v1/buildings"
+            }""";
+
+    static final String NOT_ADMINISTRATOR_ERROR = """
+            {
+              "type": "about:blank",
+              "title": "Forbidden",
+              "status": 403,
+              "detail": "Only an administrator can register a building",
+              "instance": "/api/v1/buildings"
             }""";
 
     static final String BUILDING_VALIDATION_ERROR = """

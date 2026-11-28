@@ -31,3 +31,25 @@ CREATE TABLE resident_invitations (
 
 CREATE INDEX sensors_building_id_idx ON sensors (building_id);
 CREATE INDEX resident_invitations_building_id_idx ON resident_invitations (building_id);
+
+-- Transactional outbox (decision D3.9). Each event is written in the same transaction as the change of the
+-- building and published later by the relay, so an event is never lost when RabbitMQ is down.
+-- Pending: published_at and failed_at are NULL. The relay locks due rows with FOR UPDATE SKIP LOCKED.
+CREATE TABLE outbox_events (
+    id              uuid          PRIMARY KEY,
+    event_id        uuid          NOT NULL UNIQUE,
+    aggregate_id    uuid          NOT NULL,
+    event_type      varchar(100)  NOT NULL,
+    payload         jsonb         NOT NULL,
+    occurred_at     timestamp     NOT NULL,
+    published_at    timestamp,
+    attempts        integer       NOT NULL DEFAULT 0,
+    last_error      varchar(1000),
+    next_attempt_at timestamp     NOT NULL,
+    failed_at       timestamp
+);
+
+CREATE INDEX outbox_events_pending_idx ON outbox_events (next_attempt_at)
+    WHERE published_at IS NULL AND failed_at IS NULL;
+CREATE INDEX outbox_events_published_at_idx ON outbox_events (published_at)
+    WHERE published_at IS NOT NULL;

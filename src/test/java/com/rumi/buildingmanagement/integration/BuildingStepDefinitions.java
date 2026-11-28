@@ -2,10 +2,13 @@ package com.rumi.buildingmanagement.integration;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.rumi.buildingmanagement.infrastructure.messaging.outbox.OutboxEventJpaEntity;
+import com.rumi.buildingmanagement.infrastructure.messaging.outbox.SpringDataOutboxEventRepository;
 import io.cucumber.java.Before;
 import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -22,6 +25,10 @@ public class BuildingStepDefinitions {
     private final ObjectMapper objectMapper = new ObjectMapper();
     private ResponseEntity<String> response;
     private UUID buildingId;
+    private UUID administratorId;
+
+    @Autowired
+    private SpringDataOutboxEventRepository outboxEvents;
 
     public BuildingStepDefinitions(BuildingIntegrationTestConfiguration context) {
         this.context = context;
@@ -36,6 +43,31 @@ public class BuildingStepDefinitions {
     @When("I register a building named {string} for administrator {string}")
     public void registerBuilding(String name, String administratorId) {
         postBuilding(name, UUID.fromString(administratorId));
+    }
+
+    @When("I register a building named {string} without a signed-in user")
+    public void registerWithoutUser(String name) {
+        postBuilding(name, null);
+    }
+
+    @Then("the request is rejected with status {int}")
+    public void requestIsRejected(int status) {
+        assertThat(response.getStatusCode().value()).isEqualTo(status);
+    }
+
+    @Then("a {string} event for the building and its administrator waits in the outbox")
+    public void eventWaitsInTheOutbox(String eventType) throws Exception {
+        OutboxEventJpaEntity event = outboxEvents.findAll().stream()
+                .filter(candidate -> candidate.getAggregateId().equals(buildingId))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("No outbox event for building " + buildingId));
+        assertThat(event.getEventType()).isEqualTo(eventType);
+        assertThat(event.getPublishedAt()).isNull();
+        JsonNode payload = objectMapper.readTree(event.getPayload());
+        assertThat(payload.get("eventId").asText()).isEqualTo(event.getEventId().toString());
+        assertThat(payload.get("buildingId").asText()).isEqualTo(buildingId.toString());
+        assertThat(payload.get("administratorId").asText()).isEqualTo(administratorId.toString());
+        assertThat(payload.get("occurredAt").asText()).isNotBlank();
     }
 
     @Given("I have registered a building named {string}")
@@ -98,9 +130,15 @@ public class BuildingStepDefinitions {
     }
 
     private void postBuilding(String name, UUID administratorId) {
+        this.administratorId = administratorId;
+        HttpHeaders identity = new HttpHeaders();
+        if (administratorId != null) {
+            identity.set("X-User-Id", administratorId.toString());
+        }
+        identity.set("X-Role", "ADMINISTRATOR");
         response = post("/api/v1/buildings", "{\"name\":\"" + name
                 + "\",\"address\":\"Av. Prueba 123\",\"floors\":8,\"constructionYear\":2018,"
-                + "\"units\":24,\"administratorUserId\":\"" + administratorId + "\"}");
+                + "\"units\":24}", identity);
         if (response.getStatusCode().value() == 201) {
             try {
                 buildingId = UUID.fromString(objectMapper.readTree(response.getBody()).get("id").asText());
@@ -111,7 +149,10 @@ public class BuildingStepDefinitions {
     }
 
     private ResponseEntity<String> post(String path, String json) {
-        HttpHeaders headers = new HttpHeaders();
+        return post(path, json, new HttpHeaders());
+    }
+
+    private ResponseEntity<String> post(String path, String json, HttpHeaders headers) {
         headers.setContentType(MediaType.APPLICATION_JSON);
         return context.http.exchange(context.url(path), HttpMethod.POST, new HttpEntity<>(json, headers), String.class);
     }

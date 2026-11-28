@@ -46,7 +46,9 @@ public class BuildingController {
             description = "Registers a new building to be monitored (US04). "
                     + "The service generates the building id and sets the status to PENDING_SENSORS; "
                     + "the building becomes ACTIVE when its first sensor is activated. "
-                    + "The administrator is sent in the body until the IAM service exists."
+                    + "The administrator is the signed-in user (X-User-Id set by the gateway from the token). "
+                    + "IAM then adds the building to the administrator; call POST /api/v1/users/me/token to get "
+                    + "a token whose buildingIds include it."
     )
     @io.swagger.v3.oas.annotations.parameters.RequestBody(
             required = true,
@@ -78,10 +80,31 @@ public class BuildingController {
                     }
             )
     )
+    @ApiResponse(
+            responseCode = "401",
+            description = "X-User-Id is missing or is not a user id: the request did not go through the gateway",
+            content = @Content(
+                    mediaType = OpenApiExamples.PROBLEM_JSON,
+                    schema = @Schema(implementation = ProblemDetail.class),
+                    examples = @ExampleObject(name = "No user", value = OpenApiExamples.MISSING_USER_ID_ERROR)
+            )
+    )
+    @ApiResponse(
+            responseCode = "403",
+            description = "The signed-in user is not an ADMINISTRATOR",
+            content = @Content(
+                    mediaType = OpenApiExamples.PROBLEM_JSON,
+                    schema = @Schema(implementation = ProblemDetail.class),
+                    examples = @ExampleObject(name = "Resident", value = OpenApiExamples.NOT_ADMINISTRATOR_ERROR)
+            )
+    )
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public BuildingResponseDto registerBuilding(@Valid @RequestBody BuildingRequestDto request) {
-        Building building = mapper.toDomain(UUID.randomUUID(), request);
+    public BuildingResponseDto registerBuilding(
+            @Valid @RequestBody BuildingRequestDto request,
+            @Parameter(hidden = true) @CurrentAdministratorId UUID administratorUserId
+    ) {
+        Building building = mapper.toDomain(UUID.randomUUID(), request, administratorUserId);
         Building savedBuilding = buildingService.registerBuilding(building);
         return mapper.toResponse(savedBuilding);
     }

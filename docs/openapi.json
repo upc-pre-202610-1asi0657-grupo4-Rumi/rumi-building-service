@@ -311,7 +311,7 @@
                     "Buildings"
                 ],
                 "summary": "Register a building",
-                "description": "Registers a new building to be monitored (US04). The service generates the building id and sets the status to PENDING_SENSORS; the building becomes ACTIVE when its first sensor is activated. The administrator is sent in the body until the IAM service exists.",
+                "description": "Registers a new building to be monitored (US04). The service generates the building id and sets the status to PENDING_SENSORS; the building becomes ACTIVE when its first sensor is activated. The administrator is the signed-in user (X-User-Id set by the gateway from the token). IAM then adds the building to the administrator; call POST /api/v1/users/me/token to get a token whose buildingIds include it.",
                 "operationId": "registerBuilding",
                 "requestBody": {
                     "description": "Data of the building to register",
@@ -328,8 +328,7 @@
                                         "address": "Av. Larco 1234, Miraflores",
                                         "floors": 12,
                                         "constructionYear": 2015,
-                                        "units": 48,
-                                        "administratorUserId": "c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f"
+                                        "units": 48
                                     }
                                 }
                             }
@@ -392,6 +391,50 @@
                                             "title": "Bad Request",
                                             "status": 400,
                                             "detail": "Failed to read request",
+                                            "instance": "/api/v1/buildings"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "X-User-Id is missing or is not a user id: the request did not go through the gateway",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                },
+                                "examples": {
+                                    "No user": {
+                                        "description": "No user",
+                                        "value": {
+                                            "type": "about:blank",
+                                            "title": "Unauthorized",
+                                            "status": 401,
+                                            "detail": "The request has no valid X-User-Id header from the API gateway",
+                                            "instance": "/api/v1/buildings"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "The signed-in user is not an ADMINISTRATOR",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                },
+                                "examples": {
+                                    "Resident": {
+                                        "description": "Resident",
+                                        "value": {
+                                            "type": "about:blank",
+                                            "title": "Forbidden",
+                                            "status": 403,
+                                            "detail": "Only an administrator can register a building",
                                             "instance": "/api/v1/buildings"
                                         }
                                     }
@@ -958,17 +1001,10 @@
                         "description": "Number of housing units",
                         "example": 48,
                         "minimum": 1
-                    },
-                    "administratorUserId": {
-                        "type": "string",
-                        "format": "uuid",
-                        "description": "Identifier of the administrator user who registers the building",
-                        "example": "c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f"
                     }
                 },
                 "required": [
                     "address",
-                    "administratorUserId",
                     "constructionYear",
                     "floors",
                     "name",

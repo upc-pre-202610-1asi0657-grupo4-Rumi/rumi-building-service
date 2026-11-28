@@ -31,6 +31,9 @@ public class BuildingIntegrationTestConfiguration {
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "create-drop");
+        // No broker here: events stay in the outbox, where the scenarios check them.
+        registry.add("rumi.messaging.enabled", () -> "false");
+        registry.add("rumi.outbox.relay.enabled", () -> "false");
     }
 
     @LocalServerPort
