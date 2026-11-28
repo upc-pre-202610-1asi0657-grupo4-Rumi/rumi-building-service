@@ -2,13 +2,16 @@ package com.rumi.buildingmanagement.application;
 
 import com.rumi.buildingmanagement.domain.event.BuildingEventOutbox;
 import com.rumi.buildingmanagement.domain.event.BuildingRegistered;
+import com.rumi.buildingmanagement.domain.event.ResidentJoinedBuilding;
 import com.rumi.buildingmanagement.domain.model.Building;
+import com.rumi.buildingmanagement.domain.model.BuildingResident;
 import com.rumi.buildingmanagement.domain.model.OccupancyType;
 import com.rumi.buildingmanagement.domain.model.ResidentInvitation;
 import com.rumi.buildingmanagement.domain.model.Sensor;
 import com.rumi.buildingmanagement.domain.model.SensorStatus;
 import com.rumi.buildingmanagement.domain.model.SensorType;
 import com.rumi.buildingmanagement.domain.repository.BuildingRepository;
+import com.rumi.buildingmanagement.domain.repository.BuildingResidentRepository;
 import com.rumi.buildingmanagement.domain.repository.ResidentInvitationRepository;
 import com.rumi.buildingmanagement.domain.repository.SensorRepository;
 import com.rumi.buildingmanagement.domain.service.GeneratedInvitationToken;
@@ -29,6 +32,7 @@ public class BuildingApplicationService {
     private final BuildingRepository buildingRepository;
     private final SensorRepository sensorRepository;
     private final ResidentInvitationRepository invitationRepository;
+    private final BuildingResidentRepository residentRepository;
     private final InvitationTokenGenerator invitationTokenGenerator;
     private final InvitationPolicy invitationPolicy;
     private final BuildingEventOutbox eventOutbox;
@@ -38,6 +42,7 @@ public class BuildingApplicationService {
             BuildingRepository buildingRepository,
             SensorRepository sensorRepository,
             ResidentInvitationRepository invitationRepository,
+            BuildingResidentRepository residentRepository,
             InvitationTokenGenerator invitationTokenGenerator,
             InvitationPolicy invitationPolicy,
             BuildingEventOutbox eventOutbox,
@@ -46,6 +51,7 @@ public class BuildingApplicationService {
         this.buildingRepository = buildingRepository;
         this.sensorRepository = sensorRepository;
         this.invitationRepository = invitationRepository;
+        this.residentRepository = residentRepository;
         this.invitationTokenGenerator = invitationTokenGenerator;
         this.invitationPolicy = invitationPolicy;
         this.eventOutbox = eventOutbox;
@@ -137,6 +143,33 @@ public class BuildingApplicationService {
     public List<ResidentInvitation> listInvitations(UUID administratorId, UUID buildingId) {
         Building building = administeredBuilding(administratorId, buildingId);
         return invitationRepository.findByBuildingId(building.getId());
+    }
+
+    /**
+     * The resident accepts an invitation with its token (US06). In one transaction the invitation is marked as used,
+     * the resident joins the building and ResidentJoinedBuilding is stored in the outbox. Accepting again with the
+     * same token returns the same membership and publishes nothing.
+     *
+     * @throws InvitationNotFoundException if no invitation has the token
+     * @throws AlreadyResidentException    if the resident already belongs to the building
+     */
+    @Transactional
+    public BuildingResident acceptInvitation(UUID residentId, String token) {
+        ResidentInvitation invitation = invitationRepository
+                .findByTokenHashForUpdate(invitationTokenGenerator.hash(token))
+                .orElseThrow(InvitationNotFoundException::new);
+        Optional<BuildingResident> membership = residentRepository.find(invitation.getBuildingId(), residentId);
+        if (invitation.wasAcceptedBy(residentId) && membership.isPresent()) {
+            return membership.get();
+        }
+        if (membership.isPresent()) {
+            throw new AlreadyResidentException(invitation.getBuildingId());
+        }
+        invitation.accept(residentId, clock.instant());
+        invitationRepository.save(invitation);
+        BuildingResident resident = residentRepository.save(BuildingResident.joinedWith(invitation));
+        eventOutbox.add(ResidentJoinedBuilding.of(resident, UUID.randomUUID()));
+        return resident;
     }
 
     private Building administeredBuilding(UUID administratorId, UUID buildingId) {

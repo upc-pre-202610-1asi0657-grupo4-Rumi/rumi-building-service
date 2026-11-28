@@ -1,6 +1,9 @@
 package com.rumi.buildingmanagement.infrastructure.web;
 
+import com.rumi.buildingmanagement.application.AlreadyResidentException;
 import com.rumi.buildingmanagement.application.NotBuildingAdministratorException;
+import com.rumi.buildingmanagement.domain.model.InvitationAlreadyUsedException;
+import com.rumi.buildingmanagement.domain.model.InvitationExpiredException;
 import com.rumi.buildingmanagement.application.ResourceNotFoundException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -47,6 +50,21 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(MissingUserIdException.class)
     public ProblemDetail handleMissingUserId(MissingUserIdException exception) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, exception.getMessage());
+    }
+
+    @ExceptionHandler(InvitationExpiredException.class)
+    public ProblemDetail handleInvitationExpired(InvitationExpiredException exception) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.GONE, exception.getMessage());
+    }
+
+    @ExceptionHandler({InvitationAlreadyUsedException.class, AlreadyResidentException.class})
+    public ProblemDetail handleInvitationConflict(RuntimeException exception) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, exception.getMessage());
+    }
+
+    @ExceptionHandler(NotResidentException.class)
+    public ProblemDetail handleNotResident(NotResidentException exception) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, exception.getMessage());
     }
 
     @ExceptionHandler(NotBuildingAdministratorException.class)

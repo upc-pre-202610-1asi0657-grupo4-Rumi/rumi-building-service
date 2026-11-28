@@ -5,6 +5,7 @@ import com.rumi.buildingmanagement.domain.repository.ResidentInvitationRepositor
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Repository
@@ -26,6 +27,11 @@ public class JpaResidentInvitationRepository implements ResidentInvitationReposi
         return springDataRepository.findByBuilding_IdOrderByCreatedAtDescIdAsc(buildingId).stream()
                 .map(this::toDomain)
                 .toList();
+    }
+
+    @Override
+    public Optional<ResidentInvitation> findByTokenHashForUpdate(String tokenHash) {
+        return springDataRepository.findByTokenHash(tokenHash).map(this::toDomain);
     }
 
     @Override

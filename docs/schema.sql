@@ -35,6 +35,16 @@ CREATE TABLE resident_invitations (
     used_by     uuid
 );
 
+-- Residents of each building: a RESIDENT user who accepted an invitation (US06). Users live in IAM: no foreign key.
+CREATE TABLE building_residents (
+    building_id   uuid        NOT NULL REFERENCES buildings (id),
+    user_id       uuid        NOT NULL,
+    occupancy     varchar(10) NOT NULL CHECK (occupancy IN ('OWNER', 'TENANT')),
+    invitation_id uuid        NOT NULL REFERENCES resident_invitations (id),
+    joined_at     timestamp   NOT NULL,
+    PRIMARY KEY (building_id, user_id)
+);
+
 CREATE INDEX sensors_building_id_idx ON sensors (building_id);
 CREATE INDEX resident_invitations_building_id_idx ON resident_invitations (building_id);
 

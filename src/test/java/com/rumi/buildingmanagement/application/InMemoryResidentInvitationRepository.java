@@ -6,6 +6,7 @@ import com.rumi.buildingmanagement.domain.repository.ResidentInvitationRepositor
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 final class InMemoryResidentInvitationRepository implements ResidentInvitationRepository {
@@ -21,7 +22,13 @@ final class InMemoryResidentInvitationRepository implements ResidentInvitationRe
     }
 
     @Override
+    public Optional<ResidentInvitation> findByTokenHashForUpdate(String tokenHash) {
+        return invitations.stream().filter(invitation -> invitation.getTokenHash().equals(tokenHash)).findFirst();
+    }
+
+    @Override
     public ResidentInvitation save(ResidentInvitation invitation) {
+        invitations.removeIf(stored -> stored.getId().equals(invitation.getId()));
         invitations.add(invitation);
         return invitation;
     }

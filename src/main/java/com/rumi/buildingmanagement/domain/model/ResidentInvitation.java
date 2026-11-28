@@ -53,6 +53,34 @@ public final class ResidentInvitation {
     }
 
     /**
+     * The resident accepts the invitation. Accepting again by the same resident changes nothing.
+     *
+     * @return true if the invitation was accepted now, false if this resident had already accepted it
+     * @throws InvitationAlreadyUsedException if another user used it
+     * @throws InvitationExpiredException     if its time is over
+     */
+    public boolean accept(UUID residentId, Instant now) {
+        Objects.requireNonNull(residentId, "Resident id is required");
+        if (status == InvitationStatus.USED) {
+            if (residentId.equals(usedBy)) {
+                return false;
+            }
+            throw new InvitationAlreadyUsedException();
+        }
+        if (statusAt(now) == InvitationStatus.EXPIRED) {
+            throw new InvitationExpiredException();
+        }
+        this.status = InvitationStatus.USED;
+        this.usedAt = now;
+        this.usedBy = residentId;
+        return true;
+    }
+
+    public boolean wasAcceptedBy(UUID userId) {
+        return status == InvitationStatus.USED && userId.equals(usedBy);
+    }
+
+    /**
      * The status at {@code now}: a pending invitation whose time is over reads as EXPIRED.
      */
     public InvitationStatus statusAt(Instant now) {

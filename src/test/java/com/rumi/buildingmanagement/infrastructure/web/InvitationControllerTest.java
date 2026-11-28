@@ -1,16 +1,24 @@
 package com.rumi.buildingmanagement.infrastructure.web;
 
+import com.rumi.buildingmanagement.application.AlreadyResidentException;
 import com.rumi.buildingmanagement.application.BuildingApplicationService;
 import com.rumi.buildingmanagement.application.BuildingNotFoundException;
+import com.rumi.buildingmanagement.application.InvitationNotFoundException;
 import com.rumi.buildingmanagement.application.IssuedInvitation;
 import com.rumi.buildingmanagement.application.NotBuildingAdministratorException;
+import com.rumi.buildingmanagement.domain.model.BuildingResident;
+import com.rumi.buildingmanagement.domain.model.InvitationAlreadyUsedException;
+import com.rumi.buildingmanagement.domain.model.InvitationExpiredException;
 import com.rumi.buildingmanagement.domain.model.OccupancyType;
 import com.rumi.buildingmanagement.domain.model.ResidentInvitation;
 import com.rumi.buildingmanagement.infrastructure.config.InvitationProperties;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -25,8 +33,9 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
-import static org.hamcrest.Matchers.not;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -36,6 +45,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(InvitationController.class)
+@ExtendWith(OutputCaptureExtension.class)
 @Import({InvitationDtoMapper.class, InvitationControllerTest.Settings.class})
 class InvitationControllerTest {
 
@@ -224,5 +234,115 @@ class InvitationControllerTest {
 
         mockMvc.perform(get("/api/v1/invitations").param("buildingId", BUILDING_ID.toString()).with(administrator()))
                 .andExpect(status().isNotFound());
+    }
+
+    // --- Accept
+
+    static final UUID RESIDENT_ID = UUID.fromString("d4e5f6a7-b8c9-4d0e-9f1a-2b3c4d5e6f70");
+    private static final String ACCEPT_JSON = "{\"token\":\"" + TOKEN + "\"}";
+
+    static RequestPostProcessor resident() {
+        return request -> {
+            request.addHeader("X-User-Id", RESIDENT_ID.toString());
+            request.addHeader("X-Role", "RESIDENT");
+            return request;
+        };
+    }
+
+    @Test
+    void aResidentAcceptsAnInvitationAndJoinsTheBuilding() throws Exception {
+        when(buildingService.acceptInvitation(RESIDENT_ID, TOKEN)).thenReturn(new BuildingResident(
+                BUILDING_ID, RESIDENT_ID, OccupancyType.OWNER, UUID.randomUUID(), NOW.plusSeconds(3600)));
+
+        mockMvc.perform(post("/api/v1/invitations/accept").with(resident())
+                        .contentType(MediaType.APPLICATION_JSON).content(ACCEPT_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.buildingId").value(BUILDING_ID.toString()))
+                .andExpect(jsonPath("$.occupancy").value("OWNER"))
+                .andExpect(jsonPath("$.joinedAt").value("2026-11-28T16:30:00Z"))
+                .andExpect(content().string(not(containsString(TOKEN))));
+    }
+
+    @Test
+    void theTokenNeverReachesTheLogs(CapturedOutput output) throws Exception {
+        when(buildingService.acceptInvitation(RESIDENT_ID, TOKEN)).thenThrow(new InvitationExpiredException());
+        when(buildingService.inviteResident(ADMINISTRATOR_ID, BUILDING_ID, OccupancyType.OWNER))
+                .thenReturn(new IssuedInvitation(invitation(), TOKEN));
+
+        mockMvc.perform(post("/api/v1/invitations").with(administrator())
+                .contentType(MediaType.APPLICATION_JSON).content(INVITATION_JSON));
+        mockMvc.perform(post("/api/v1/invitations/accept").with(resident())
+                .contentType(MediaType.APPLICATION_JSON).content(ACCEPT_JSON));
+
+        assertThat(output.getAll()).doesNotContain(TOKEN).doesNotContain(HASH);
+    }
+
+    @Test
+    void acceptingWithoutTheUserOfTheGatewayIsUnauthorized() throws Exception {
+        mockMvc.perform(post("/api/v1/invitations/accept").header("X-Role", "RESIDENT")
+                        .contentType(MediaType.APPLICATION_JSON).content(ACCEPT_JSON))
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(buildingService);
+    }
+
+    @Test
+    void anAdministratorCannotAcceptAnInvitation() throws Exception {
+        mockMvc.perform(post("/api/v1/invitations/accept").with(administrator())
+                        .contentType(MediaType.APPLICATION_JSON).content(ACCEPT_JSON))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail").value("This action is only for residents"));
+
+        verifyNoInteractions(buildingService);
+    }
+
+    @Test
+    void acceptingNeedsAToken() throws Exception {
+        mockMvc.perform(post("/api/v1/invitations/accept").with(resident())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"token\":\" \"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.token").value("must not be blank"));
+
+        verifyNoInteractions(buildingService);
+    }
+
+    @Test
+    void anUnknownTokenIsNotFound() throws Exception {
+        when(buildingService.acceptInvitation(RESIDENT_ID, TOKEN)).thenThrow(new InvitationNotFoundException());
+
+        mockMvc.perform(post("/api/v1/invitations/accept").with(resident())
+                        .contentType(MediaType.APPLICATION_JSON).content(ACCEPT_JSON))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value("Invitation not found"));
+    }
+
+    @Test
+    void anExpiredInvitationIsGone() throws Exception {
+        when(buildingService.acceptInvitation(RESIDENT_ID, TOKEN)).thenThrow(new InvitationExpiredException());
+
+        mockMvc.perform(post("/api/v1/invitations/accept").with(resident())
+                        .contentType(MediaType.APPLICATION_JSON).content(ACCEPT_JSON))
+                .andExpect(status().isGone())
+                .andExpect(jsonPath("$.detail").value("The invitation has expired"));
+    }
+
+    @Test
+    void anInvitationUsedByAnotherUserIsAConflict() throws Exception {
+        when(buildingService.acceptInvitation(RESIDENT_ID, TOKEN)).thenThrow(new InvitationAlreadyUsedException());
+
+        mockMvc.perform(post("/api/v1/invitations/accept").with(resident())
+                        .contentType(MediaType.APPLICATION_JSON).content(ACCEPT_JSON))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("The invitation has already been used"));
+    }
+
+    @Test
+    void aResidentOfTheBuildingGetsAConflict() throws Exception {
+        when(buildingService.acceptInvitation(RESIDENT_ID, TOKEN)).thenThrow(new AlreadyResidentException(BUILDING_ID));
+
+        mockMvc.perform(post("/api/v1/invitations/accept").with(resident())
+                        .contentType(MediaType.APPLICATION_JSON).content(ACCEPT_JSON))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("The user is already a resident of building " + BUILDING_ID));
     }
 }

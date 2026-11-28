@@ -80,6 +80,26 @@ class RabbitOutboxPublisherTest {
     }
 
     @Test
+    void residentJoinedBuildingUsesItsOwnRoutingKey() {
+        Queue queue = new Queue("test.iam.resident-joined-building", false, false, true);
+        admin.declareQueue(queue);
+        admin.declareBinding(BindingBuilder.bind(queue)
+                .to(new TopicExchange(BuildingMessagingConfiguration.EXCHANGE))
+                .with(BuildingMessagingConfiguration.RESIDENT_JOINED_ROUTING_KEY));
+        UUID eventId = UUID.randomUUID();
+
+        new RabbitOutboxPublisher(template, PROPERTIES)
+                .publish(new OutboxMessage(eventId, "ResidentJoinedBuilding", "{\"eventId\":\"" + eventId + "\"}"));
+
+        Message received = template.receive("test.iam.resident-joined-building", 5000);
+        assertThat(received).isNotNull();
+        assertThat(received.getMessageProperties().getReceivedRoutingKey())
+                .isEqualTo("building-management.resident.joined");
+        assertThat(received.getMessageProperties().getType()).isEqualTo("ResidentJoinedBuilding");
+        admin.deleteQueue("test.iam.resident-joined-building");
+    }
+
+    @Test
     void anEventThatNoQueueReceivesIsAFailureSoItStaysInTheOutbox() {
         RabbitOutboxPublisher publisher = new RabbitOutboxPublisher(template, PROPERTIES);
         OutboxMessage message = new OutboxMessage(UUID.randomUUID(), "BuildingRegistered", "{}");

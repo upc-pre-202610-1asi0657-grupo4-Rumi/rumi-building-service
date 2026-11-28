@@ -1,6 +1,8 @@
 package com.rumi.buildingmanagement.infrastructure.web;
 
 import com.rumi.buildingmanagement.application.BuildingApplicationService;
+import com.rumi.buildingmanagement.infrastructure.web.dto.AcceptInvitationRequestDto;
+import com.rumi.buildingmanagement.infrastructure.web.dto.BuildingResidentResponseDto;
 import com.rumi.buildingmanagement.infrastructure.web.dto.CreatedInvitationResponseDto;
 import com.rumi.buildingmanagement.infrastructure.web.dto.InvitationRequestDto;
 import com.rumi.buildingmanagement.infrastructure.web.dto.InvitationResponseDto;
@@ -201,5 +203,65 @@ public class InvitationController {
         return buildingService.listInvitations(administratorId, buildingId).stream()
                 .map(mapper::toResponse)
                 .toList();
+    }
+
+    @Operation(
+            summary = "Accept an invitation",
+            description = "The signed-in RESIDENT accepts an invitation with its token (US06): it joins the building as "
+                    + "OWNER or TENANT, and IAM adds the building to the resident. Then call "
+                    + "POST /api/v1/users/me/token (rumi-iam-service), retrying briefly, to get a token whose "
+                    + "buildingIds include the building. Accepting again with the same token returns the same result."
+    )
+    @io.swagger.v3.oas.annotations.parameters.RequestBody(
+            required = true,
+            description = "Token of the invitation",
+            content = @Content(
+                    mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = AcceptInvitationRequestDto.class),
+                    examples = @ExampleObject(name = "Token", value = OpenApiExamples.ACCEPT_INVITATION_REQUEST)
+            )
+    )
+    @ApiResponse(
+            responseCode = "200",
+            description = "The resident belongs to the building",
+            content = @Content(
+                    mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = BuildingResidentResponseDto.class),
+                    examples = @ExampleObject(name = "Joined", value = OpenApiExamples.ACCEPTED_INVITATION_RESPONSE)
+            )
+    )
+    @ApiResponse(responseCode = "400", description = "The token is missing",
+            content = @Content(mediaType = OpenApiExamples.PROBLEM_JSON,
+                    schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "401", description = "X-User-Id is missing or is not a user id",
+            content = @Content(mediaType = OpenApiExamples.PROBLEM_JSON,
+                    schema = @Schema(implementation = ProblemDetail.class),
+                    examples = @ExampleObject(name = "No user", value = OpenApiExamples.MISSING_USER_ID_ERROR)))
+    @ApiResponse(responseCode = "403", description = "The signed-in user is not a RESIDENT",
+            content = @Content(mediaType = OpenApiExamples.PROBLEM_JSON,
+                    schema = @Schema(implementation = ProblemDetail.class),
+                    examples = @ExampleObject(name = "Not a resident", value = OpenApiExamples.NOT_RESIDENT_ERROR)))
+    @ApiResponse(responseCode = "404", description = "No invitation has that token",
+            content = @Content(mediaType = OpenApiExamples.PROBLEM_JSON,
+                    schema = @Schema(implementation = ProblemDetail.class),
+                    examples = @ExampleObject(name = "Unknown token", value = OpenApiExamples.INVITATION_NOT_FOUND_ERROR)))
+    @ApiResponse(responseCode = "409",
+            description = "Another user already used the invitation, or the user is already a resident of the building",
+            content = @Content(mediaType = OpenApiExamples.PROBLEM_JSON,
+                    schema = @Schema(implementation = ProblemDetail.class),
+                    examples = {
+                            @ExampleObject(name = "Used", value = OpenApiExamples.INVITATION_USED_ERROR),
+                            @ExampleObject(name = "Already a resident", value = OpenApiExamples.ALREADY_RESIDENT_ERROR)
+                    }))
+    @ApiResponse(responseCode = "410", description = "The invitation has expired",
+            content = @Content(mediaType = OpenApiExamples.PROBLEM_JSON,
+                    schema = @Schema(implementation = ProblemDetail.class),
+                    examples = @ExampleObject(name = "Expired", value = OpenApiExamples.INVITATION_EXPIRED_ERROR)))
+    @PostMapping("/accept")
+    public BuildingResidentResponseDto acceptInvitation(
+            @Valid @RequestBody AcceptInvitationRequestDto request,
+            @Parameter(hidden = true) @CurrentResidentId UUID residentId
+    ) {
+        return mapper.toResponse(buildingService.acceptInvitation(residentId, request.token()));
     }
 }

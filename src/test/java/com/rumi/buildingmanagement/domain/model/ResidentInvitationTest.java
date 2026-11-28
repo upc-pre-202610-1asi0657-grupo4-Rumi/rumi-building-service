@@ -46,6 +46,53 @@ class ResidentInvitationTest {
                 .hasMessage("Occupancy type is required");
     }
 
+    static final UUID RESIDENT_ID = UUID.fromString("d4e5f6a7-b8c9-4d0e-9f1a-2b3c4d5e6f70");
+
+    @Test
+    void aResidentAcceptsAPendingInvitationOnce() {
+        ResidentInvitation invitation = pending();
+        Instant acceptedAt = NOW.plus(Duration.ofDays(1));
+
+        assertThat(invitation.accept(RESIDENT_ID, acceptedAt)).isTrue();
+
+        assertThat(invitation.getStatus()).isEqualTo(InvitationStatus.USED);
+        assertThat(invitation.getUsedAt()).isEqualTo(acceptedAt);
+        assertThat(invitation.getUsedBy()).isEqualTo(RESIDENT_ID);
+        assertThat(invitation.wasAcceptedBy(RESIDENT_ID)).isTrue();
+        assertThat(invitation.statusAt(NOW.plus(Duration.ofDays(30)))).isEqualTo(InvitationStatus.USED);
+    }
+
+    @Test
+    void acceptingAgainByTheSameResidentChangesNothing() {
+        ResidentInvitation invitation = pending();
+        invitation.accept(RESIDENT_ID, NOW.plusSeconds(60));
+
+        assertThat(invitation.accept(RESIDENT_ID, NOW.plusSeconds(120))).isFalse();
+        assertThat(invitation.getUsedAt()).isEqualTo(NOW.plusSeconds(60));
+    }
+
+    @Test
+    void anotherUserCannotUseAnInvitationThatWasAlreadyUsed() {
+        ResidentInvitation invitation = pending();
+        invitation.accept(RESIDENT_ID, NOW.plusSeconds(60));
+
+        assertThatThrownBy(() -> invitation.accept(UUID.randomUUID(), NOW.plusSeconds(120)))
+                .isInstanceOf(InvitationAlreadyUsedException.class)
+                .hasMessage("The invitation has already been used");
+        assertThat(invitation.getUsedBy()).isEqualTo(RESIDENT_ID);
+    }
+
+    @Test
+    void anExpiredInvitationCannotBeAccepted() {
+        ResidentInvitation invitation = pending();
+
+        assertThatThrownBy(() -> invitation.accept(RESIDENT_ID, NOW.plus(Duration.ofDays(7))))
+                .isInstanceOf(InvitationExpiredException.class)
+                .hasMessage("The invitation has expired");
+        assertThat(invitation.getStatus()).isEqualTo(InvitationStatus.PENDING);
+        assertThat(invitation.getUsedBy()).isNull();
+    }
+
     @Test
     void neverPrintsTheTokenHash() {
         assertThat(pending().toString()).doesNotContain(HASH);

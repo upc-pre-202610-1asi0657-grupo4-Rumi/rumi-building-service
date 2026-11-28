@@ -1,10 +1,14 @@
 package com.rumi.buildingmanagement.application;
 
 import com.rumi.buildingmanagement.BuildingFixtures;
-import com.rumi.buildingmanagement.domain.event.BuildingEventOutbox;
+import com.rumi.buildingmanagement.MutableClock;
 import com.rumi.buildingmanagement.domain.event.BuildingRegistered;
+import com.rumi.buildingmanagement.domain.event.ResidentJoinedBuilding;
 import com.rumi.buildingmanagement.domain.model.Building;
+import com.rumi.buildingmanagement.domain.model.BuildingResident;
 import com.rumi.buildingmanagement.domain.model.BuildingStatus;
+import com.rumi.buildingmanagement.domain.model.InvitationAlreadyUsedException;
+import com.rumi.buildingmanagement.domain.model.InvitationExpiredException;
 import com.rumi.buildingmanagement.domain.model.InvitationStatus;
 import com.rumi.buildingmanagement.domain.model.OccupancyType;
 import com.rumi.buildingmanagement.domain.model.ResidentInvitation;
@@ -14,18 +18,13 @@ import com.rumi.buildingmanagement.domain.model.SensorType;
 import com.rumi.buildingmanagement.domain.repository.BuildingRepository;
 import org.junit.jupiter.api.Test;
 
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
-import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.assertj.core.api.Assertions.within;
 
 class BuildingApplicationServiceTest {
 
@@ -36,18 +35,18 @@ class BuildingApplicationServiceTest {
     private static final Instant NOW = Instant.parse("2026-11-28T06:00:00Z");
 
     private final FakeInvitationTokenGenerator tokens = new FakeInvitationTokenGenerator();
-    private final List<BuildingRegistered> outbox = new ArrayList<>();
-    private final BuildingEventOutbox eventOutbox = outbox::add;
+    private final RecordingBuildingEventOutbox outbox = new RecordingBuildingEventOutbox();
+    private final InMemoryBuildingResidentRepository residentRepository = new InMemoryBuildingResidentRepository();
+    private final MutableClock clock = new MutableClock(NOW);
     private final BuildingApplicationService service = new BuildingApplicationService(
-            repository, sensorRepository, invitationRepository, tokens, new InvitationPolicy(Duration.ofDays(7)),
-            eventOutbox,
-            Clock.fixed(NOW, ZoneOffset.UTC));
+            repository, sensorRepository, invitationRepository, residentRepository, tokens,
+            new InvitationPolicy(Duration.ofDays(7)), outbox, clock);
 
     @Test
     void registeringABuildingAddsBuildingRegisteredToTheOutbox() {
         Building building = service.registerBuilding(BuildingFixtures.pendingBuilding());
 
-        assertThat(outbox).singleElement().satisfies(event -> {
+        assertThat(outbox.buildingRegistered).singleElement().satisfies(event -> {
             assertThat(event.eventId()).isNotNull();
             assertThat(event.buildingId()).isEqualTo(building.getId());
             assertThat(event.administratorId()).isEqualTo(BuildingFixtures.ADMINISTRATOR_ID);
@@ -60,7 +59,8 @@ class BuildingApplicationServiceTest {
         service.registerBuilding(BuildingFixtures.pendingBuilding());
         service.registerBuilding(BuildingFixtures.pendingBuilding());
 
-        assertThat(outbox).extracting(BuildingRegistered::eventId).doesNotHaveDuplicates().hasSize(2);
+        assertThat(outbox.buildingRegistered).extracting(BuildingRegistered::eventId).doesNotHaveDuplicates()
+                .hasSize(2);
     }
 
     @Test
@@ -251,5 +251,95 @@ class BuildingApplicationServiceTest {
     void failsToListTheInvitationsOfAnUnknownBuilding() {
         assertThatThrownBy(() -> service.listInvitations(BuildingFixtures.ADMINISTRATOR_ID, UUID.randomUUID()))
                 .isInstanceOf(BuildingNotFoundException.class);
+    }
+
+    // --- Accepting an invitation
+
+    private static final UUID RESIDENT_ID = UUID.fromString("d4e5f6a7-b8c9-4d0e-9f1a-2b3c4d5e6f70");
+
+    private IssuedInvitation invitedTenant(Building building) {
+        return service.inviteResident(BuildingFixtures.ADMINISTRATOR_ID, building.getId(), OccupancyType.TENANT);
+    }
+
+    @Test
+    void aResidentAcceptsAnInvitationAndResidentJoinedBuildingGoesToTheOutbox() {
+        Building building = service.registerBuilding(BuildingFixtures.pendingBuilding());
+        IssuedInvitation issued = invitedTenant(building);
+        clock.advance(Duration.ofHours(2));
+
+        BuildingResident resident = service.acceptInvitation(RESIDENT_ID, issued.token());
+
+        assertThat(resident).isEqualTo(new BuildingResident(building.getId(), RESIDENT_ID, OccupancyType.TENANT,
+                issued.invitation().getId(), NOW.plus(Duration.ofHours(2))));
+        assertThat(residentRepository.saved()).containsExactly(resident);
+        assertThat(invitationRepository.saved()).singleElement().satisfies(invitation -> {
+            assertThat(invitation.getStatus()).isEqualTo(InvitationStatus.USED);
+            assertThat(invitation.getUsedBy()).isEqualTo(RESIDENT_ID);
+        });
+        assertThat(outbox.residentJoined).singleElement().satisfies(event -> {
+            assertThat(event.eventId()).isNotNull();
+            assertThat(event.buildingId()).isEqualTo(building.getId());
+            assertThat(event.residentId()).isEqualTo(RESIDENT_ID);
+            assertThat(event.invitationId()).isEqualTo(issued.invitation().getId());
+            assertThat(event.occupancy()).isEqualTo(OccupancyType.TENANT);
+            assertThat(event.occurredAt()).isEqualTo(NOW.plus(Duration.ofHours(2)));
+        });
+    }
+
+    @Test
+    void acceptingTwiceWithTheSameTokenReturnsTheSameMembershipAndPublishesOnce() {
+        Building building = service.registerBuilding(BuildingFixtures.pendingBuilding());
+        IssuedInvitation issued = invitedTenant(building);
+        BuildingResident first = service.acceptInvitation(RESIDENT_ID, issued.token());
+
+        BuildingResident second = service.acceptInvitation(RESIDENT_ID, issued.token());
+
+        assertThat(second).isEqualTo(first);
+        assertThat(outbox.residentJoined).extracting(ResidentJoinedBuilding::residentId).containsExactly(RESIDENT_ID);
+    }
+
+    @Test
+    void anotherResidentCannotUseAnAcceptedInvitation() {
+        Building building = service.registerBuilding(BuildingFixtures.pendingBuilding());
+        IssuedInvitation issued = invitedTenant(building);
+        service.acceptInvitation(RESIDENT_ID, issued.token());
+
+        assertThatThrownBy(() -> service.acceptInvitation(UUID.randomUUID(), issued.token()))
+                .isInstanceOf(InvitationAlreadyUsedException.class);
+        assertThat(residentRepository.saved()).hasSize(1);
+        assertThat(outbox.residentJoined).hasSize(1);
+    }
+
+    @Test
+    void anExpiredInvitationCannotBeAccepted() {
+        Building building = service.registerBuilding(BuildingFixtures.pendingBuilding());
+        IssuedInvitation issued = invitedTenant(building);
+        clock.advance(Duration.ofDays(7));
+
+        assertThatThrownBy(() -> service.acceptInvitation(RESIDENT_ID, issued.token()))
+                .isInstanceOf(InvitationExpiredException.class);
+        assertThat(residentRepository.saved()).isEmpty();
+        assertThat(outbox.residentJoined).isEmpty();
+    }
+
+    @Test
+    void anUnknownTokenIsNotFound() {
+        assertThatThrownBy(() -> service.acceptInvitation(RESIDENT_ID, "not-a-token"))
+                .isInstanceOf(InvitationNotFoundException.class)
+                .hasMessage("Invitation not found");
+    }
+
+    @Test
+    void aResidentOfTheBuildingCannotUseASecondInvitationWhichStaysUnused() {
+        Building building = service.registerBuilding(BuildingFixtures.pendingBuilding());
+        service.acceptInvitation(RESIDENT_ID, invitedTenant(building).token());
+        IssuedInvitation second = invitedTenant(building);
+
+        assertThatThrownBy(() -> service.acceptInvitation(RESIDENT_ID, second.token()))
+                .isInstanceOf(AlreadyResidentException.class)
+                .hasMessage("The user is already a resident of building " + building.getId());
+        assertThat(invitationRepository.findByTokenHashForUpdate(tokens.hash(second.token())))
+                .hasValueSatisfying(invitation -> assertThat(invitation.getStatus()).isEqualTo(InvitationStatus.PENDING));
+        assertThat(outbox.residentJoined).hasSize(1);
     }
 }

@@ -1,8 +1,10 @@
 package com.rumi.buildingmanagement.infrastructure.web;
 
 import com.rumi.buildingmanagement.application.IssuedInvitation;
+import com.rumi.buildingmanagement.domain.model.BuildingResident;
 import com.rumi.buildingmanagement.domain.model.ResidentInvitation;
 import com.rumi.buildingmanagement.infrastructure.config.InvitationProperties;
+import com.rumi.buildingmanagement.infrastructure.web.dto.BuildingResidentResponseDto;
 import com.rumi.buildingmanagement.infrastructure.web.dto.CreatedInvitationResponseDto;
 import com.rumi.buildingmanagement.infrastructure.web.dto.InvitationResponseDto;
 import org.springframework.stereotype.Component;
@@ -30,6 +32,10 @@ public class InvitationDtoMapper {
                 invitation.getExpiresAt(),
                 invitation.getUsedAt()
         );
+    }
+
+    public BuildingResidentResponseDto toResponse(BuildingResident resident) {
+        return new BuildingResidentResponseDto(resident.buildingId(), resident.occupancy(), resident.joinedAt());
     }
 
     public CreatedInvitationResponseDto toCreatedResponse(IssuedInvitation issued) {

@@ -7,4 +7,6 @@ package com.rumi.buildingmanagement.domain.event;
 public interface BuildingEventOutbox {
 
     void add(BuildingRegistered event);
+
+    void add(ResidentJoinedBuilding event);
 }
