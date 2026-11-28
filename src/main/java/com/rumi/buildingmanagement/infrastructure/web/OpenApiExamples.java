@@ -83,7 +83,7 @@ final class OpenApiExamples {
               "type": "about:blank",
               "title": "Forbidden",
               "status": 403,
-              "detail": "Only an administrator can register a building",
+              "detail": "This action is only for administrators",
               "instance": "/api/v1/buildings"
             }""";
 
@@ -218,16 +218,86 @@ final class OpenApiExamples {
 
     static final String INVITATION_REQUEST = """
             {
-              "buildingId": "7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d"
+              "buildingId": "7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d",
+              "occupancy": "OWNER"
             }""";
 
     static final String INVITATION_RESPONSE = """
             {
               "id": "b7e6d5c4-3a2b-4c1d-9e8f-7a6b5c4d3e2f",
               "buildingId": "7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d",
-              "code": "RUMI-7K2M9QXD",
+              "occupancy": "OWNER",
               "status": "PENDING",
-              "createdAt": "2026-10-06T15:30:00Z"
+              "createdAt": "2026-11-28T15:30:00Z",
+              "expiresAt": "2026-12-05T15:30:00Z",
+              "token": "3q2-7wE5vL0nYk9sXc4R1aB8dF6gH2jK5mN7pQ9rS1t",
+              "invitationUrl": "http://localhost:4200/invitacion#token=3q2-7wE5vL0nYk9sXc4R1aB8dF6gH2jK5mN7pQ9rS1t"
+            }""";
+
+    static final String ACCEPT_INVITATION_REQUEST = """
+            {
+              "token": "3q2-7wE5vL0nYk9sXc4R1aB8dF6gH2jK5mN7pQ9rS1t"
+            }""";
+
+    static final String ACCEPTED_INVITATION_RESPONSE = """
+            {
+              "buildingId": "7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d",
+              "occupancy": "OWNER",
+              "joinedAt": "2026-11-29T10:00:00Z"
+            }""";
+
+    static final String NOT_RESIDENT_ERROR = """
+            {
+              "type": "about:blank",
+              "title": "Forbidden",
+              "status": 403,
+              "detail": "This action is only for residents",
+              "instance": "/api/v1/invitations/accept"
+            }""";
+
+    static final String INVITATION_NOT_FOUND_ERROR = """
+            {
+              "type": "about:blank",
+              "title": "Not Found",
+              "status": 404,
+              "detail": "Invitation not found",
+              "instance": "/api/v1/invitations/accept"
+            }""";
+
+    static final String INVITATION_USED_ERROR = """
+            {
+              "type": "about:blank",
+              "title": "Conflict",
+              "status": 409,
+              "detail": "The invitation has already been used",
+              "instance": "/api/v1/invitations/accept"
+            }""";
+
+    static final String ALREADY_RESIDENT_ERROR = """
+            {
+              "type": "about:blank",
+              "title": "Conflict",
+              "status": 409,
+              "detail": "The user is already a resident of building 7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d",
+              "instance": "/api/v1/invitations/accept"
+            }""";
+
+    static final String INVITATION_EXPIRED_ERROR = """
+            {
+              "type": "about:blank",
+              "title": "Gone",
+              "status": 410,
+              "detail": "The invitation has expired",
+              "instance": "/api/v1/invitations/accept"
+            }""";
+
+    static final String NOT_BUILDING_ADMINISTRATOR_ERROR = """
+            {
+              "type": "about:blank",
+              "title": "Forbidden",
+              "status": 403,
+              "detail": "Only the administrator of building 7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d can manage its invitations",
+              "instance": "/api/v1/invitations"
             }""";
 
     static final String INVITATION_VALIDATION_ERROR = """
@@ -238,7 +308,8 @@ final class OpenApiExamples {
               "detail": "Invalid request content.",
               "instance": "/api/v1/invitations",
               "errors": {
-                "buildingId": "must not be null"
+                "buildingId": "must not be null",
+                "occupancy": "must not be null"
               }
             }""";
 
@@ -256,9 +327,11 @@ final class OpenApiExamples {
               {
                 "id": "b7e6d5c4-3a2b-4c1d-9e8f-7a6b5c4d3e2f",
                 "buildingId": "7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d",
-                "code": "RUMI-7K2M9QXD",
+                "occupancy": "OWNER",
                 "status": "PENDING",
-                "createdAt": "2026-10-06T15:30:00Z"
+                "createdAt": "2026-11-28T15:30:00Z",
+                "expiresAt": "2026-12-05T15:30:00Z",
+                "usedAt": null
               }
             ]""";
 

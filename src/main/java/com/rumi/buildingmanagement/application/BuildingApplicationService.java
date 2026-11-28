@@ -2,15 +2,20 @@ package com.rumi.buildingmanagement.application;
 
 import com.rumi.buildingmanagement.domain.event.BuildingEventOutbox;
 import com.rumi.buildingmanagement.domain.event.BuildingRegistered;
+import com.rumi.buildingmanagement.domain.event.ResidentJoinedBuilding;
 import com.rumi.buildingmanagement.domain.model.Building;
+import com.rumi.buildingmanagement.domain.model.BuildingResident;
+import com.rumi.buildingmanagement.domain.model.OccupancyType;
 import com.rumi.buildingmanagement.domain.model.ResidentInvitation;
 import com.rumi.buildingmanagement.domain.model.Sensor;
 import com.rumi.buildingmanagement.domain.model.SensorStatus;
 import com.rumi.buildingmanagement.domain.model.SensorType;
 import com.rumi.buildingmanagement.domain.repository.BuildingRepository;
+import com.rumi.buildingmanagement.domain.repository.BuildingResidentRepository;
 import com.rumi.buildingmanagement.domain.repository.ResidentInvitationRepository;
 import com.rumi.buildingmanagement.domain.repository.SensorRepository;
-import com.rumi.buildingmanagement.domain.service.InvitationCodeGenerator;
+import com.rumi.buildingmanagement.domain.service.GeneratedInvitationToken;
+import com.rumi.buildingmanagement.domain.service.InvitationTokenGenerator;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,12 +29,12 @@ import java.util.UUID;
 @Transactional(readOnly = true)
 public class BuildingApplicationService {
 
-    private static final int MAX_CODE_ATTEMPTS = 5;
-
     private final BuildingRepository buildingRepository;
     private final SensorRepository sensorRepository;
     private final ResidentInvitationRepository invitationRepository;
-    private final InvitationCodeGenerator invitationCodeGenerator;
+    private final BuildingResidentRepository residentRepository;
+    private final InvitationTokenGenerator invitationTokenGenerator;
+    private final InvitationPolicy invitationPolicy;
     private final BuildingEventOutbox eventOutbox;
     private final Clock clock;
 
@@ -37,14 +42,18 @@ public class BuildingApplicationService {
             BuildingRepository buildingRepository,
             SensorRepository sensorRepository,
             ResidentInvitationRepository invitationRepository,
-            InvitationCodeGenerator invitationCodeGenerator,
+            BuildingResidentRepository residentRepository,
+            InvitationTokenGenerator invitationTokenGenerator,
+            InvitationPolicy invitationPolicy,
             BuildingEventOutbox eventOutbox,
             Clock clock
     ) {
         this.buildingRepository = buildingRepository;
         this.sensorRepository = sensorRepository;
         this.invitationRepository = invitationRepository;
-        this.invitationCodeGenerator = invitationCodeGenerator;
+        this.residentRepository = residentRepository;
+        this.invitationTokenGenerator = invitationTokenGenerator;
+        this.invitationPolicy = invitationPolicy;
         this.eventOutbox = eventOutbox;
         this.clock = clock;
     }
@@ -113,25 +122,62 @@ public class BuildingApplicationService {
     /**
      * Generates an invitation with a code that no other invitation uses.
      */
+    /**
+     * Creates an invitation of the building's administrator (US06). Only the hash of its token is stored; the
+     * token is returned once, for the administrator to share with the resident.
+     *
+     * @throws NotBuildingAdministratorException if {@code administratorId} does not administer the building
+     */
     @Transactional
-    public ResidentInvitation inviteResident(UUID buildingId) {
-        Building building = getBuilding(buildingId);
-        ResidentInvitation invitation = building.generateInvitation(newUniqueCode(), Instant.now());
-        return invitationRepository.save(invitation);
+    public IssuedInvitation inviteResident(UUID administratorId, UUID buildingId, OccupancyType occupancy) {
+        Building building = administeredBuilding(administratorId, buildingId);
+        GeneratedInvitationToken token = invitationTokenGenerator.generate();
+        ResidentInvitation invitation = building.generateInvitation(
+                occupancy, token.hash(), clock.instant(), invitationPolicy.timeToLive());
+        return new IssuedInvitation(invitationRepository.save(invitation), token.token());
     }
 
-    public List<ResidentInvitation> listInvitations(UUID buildingId) {
-        Building building = getBuilding(buildingId);
+    /**
+     * Lists the invitations of the building, newest first, for its administrator.
+     */
+    public List<ResidentInvitation> listInvitations(UUID administratorId, UUID buildingId) {
+        Building building = administeredBuilding(administratorId, buildingId);
         return invitationRepository.findByBuildingId(building.getId());
     }
 
-    private String newUniqueCode() {
-        for (int attempt = 0; attempt < MAX_CODE_ATTEMPTS; attempt++) {
-            String code = invitationCodeGenerator.generate();
-            if (!invitationRepository.existsByCode(code)) {
-                return code;
-            }
+    /**
+     * The resident accepts an invitation with its token (US06). In one transaction the invitation is marked as used,
+     * the resident joins the building and ResidentJoinedBuilding is stored in the outbox. Accepting again with the
+     * same token returns the same membership and publishes nothing.
+     *
+     * @throws InvitationNotFoundException if no invitation has the token
+     * @throws AlreadyResidentException    if the resident already belongs to the building
+     */
+    @Transactional
+    public BuildingResident acceptInvitation(UUID residentId, String token) {
+        ResidentInvitation invitation = invitationRepository
+                .findByTokenHashForUpdate(invitationTokenGenerator.hash(token))
+                .orElseThrow(InvitationNotFoundException::new);
+        Optional<BuildingResident> membership = residentRepository.find(invitation.getBuildingId(), residentId);
+        if (invitation.wasAcceptedBy(residentId) && membership.isPresent()) {
+            return membership.get();
         }
-        throw new IllegalStateException("Could not generate a unique invitation code");
+        if (membership.isPresent()) {
+            throw new AlreadyResidentException(invitation.getBuildingId());
+        }
+        invitation.accept(residentId, clock.instant());
+        invitationRepository.save(invitation);
+        BuildingResident resident = residentRepository.save(BuildingResident.joinedWith(invitation));
+        eventOutbox.add(ResidentJoinedBuilding.of(resident, UUID.randomUUID()));
+        return resident;
     }
+
+    private Building administeredBuilding(UUID administratorId, UUID buildingId) {
+        Building building = getBuilding(buildingId);
+        if (!building.isAdministeredBy(administratorId)) {
+            throw new NotBuildingAdministratorException(buildingId);
+        }
+        return building;
+    }
+
 }

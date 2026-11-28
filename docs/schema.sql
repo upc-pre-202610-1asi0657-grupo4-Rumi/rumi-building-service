@@ -21,12 +21,28 @@ CREATE TABLE sensors (
     status      varchar(20) NOT NULL CHECK (status IN ('PENDING', 'ACTIVE', 'INACTIVE'))
 );
 
+-- Invitations of the building's administrator (US06). Only the SHA-256 of the single-use token is stored.
 CREATE TABLE resident_invitations (
     id          uuid        PRIMARY KEY,
     building_id uuid        NOT NULL REFERENCES buildings (id),
-    code        varchar(20) NOT NULL UNIQUE,
+    occupancy   varchar(10) NOT NULL CHECK (occupancy IN ('OWNER', 'TENANT')),
+    token_hash  varchar(64) NOT NULL UNIQUE,
+    invited_by  uuid        NOT NULL,
     status      varchar(20) NOT NULL CHECK (status IN ('PENDING', 'USED', 'EXPIRED')),
-    created_at  timestamp   NOT NULL
+    created_at  timestamp   NOT NULL,
+    expires_at  timestamp   NOT NULL,
+    used_at     timestamp,
+    used_by     uuid
+);
+
+-- Residents of each building: a RESIDENT user who accepted an invitation (US06). Users live in IAM: no foreign key.
+CREATE TABLE building_residents (
+    building_id   uuid        NOT NULL REFERENCES buildings (id),
+    user_id       uuid        NOT NULL,
+    occupancy     varchar(10) NOT NULL CHECK (occupancy IN ('OWNER', 'TENANT')),
+    invitation_id uuid        NOT NULL REFERENCES resident_invitations (id),
+    joined_at     timestamp   NOT NULL,
+    PRIMARY KEY (building_id, user_id)
 );
 
 CREATE INDEX sensors_building_id_idx ON sensors (building_id);

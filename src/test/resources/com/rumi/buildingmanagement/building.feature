@@ -17,6 +17,15 @@ Feature: Building management backed by PostgreSQL
     Then the invitation response has status 201 and state "PENDING"
     And the invitation is listed for that building
 
+  Scenario: A resident accepts an invitation and joins the building once
+    Given I have registered a building named "Edificio Residentes"
+    And I generate a resident invitation for that building
+    When a resident accepts the invitation
+    Then the resident joined the building as "TENANT"
+    And a "ResidentJoinedBuilding" event for the building and the resident waits in the outbox
+    When another resident accepts the same invitation
+    Then the request is rejected with status 409
+
   Scenario: Register a sensor in a building zone
     Given I have registered a building named "Edificio Sensores"
     When I register an "ACCELEROMETER" sensor in zone "FLOOR-3-NORTH"

@@ -32,7 +32,7 @@
                     "Invitations"
                 ],
                 "summary": "List the invitations of a building",
-                "description": "Returns the invitations generated for the building, newest first (US06). The list is empty when the building has no invitations yet.",
+                "description": "Returns the invitations of the building, newest first, to its administrator (US06). The tokens are never listed. The list is empty when the building has no invitations yet.",
                 "operationId": "listInvitations",
                 "parameters": [
                     {
@@ -65,9 +65,11 @@
                                             {
                                                 "id": "b7e6d5c4-3a2b-4c1d-9e8f-7a6b5c4d3e2f",
                                                 "buildingId": "7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d",
-                                                "code": "RUMI-7K2M9QXD",
+                                                "occupancy": "OWNER",
                                                 "status": "PENDING",
-                                                "createdAt": "2026-10-06T15:30:00Z"
+                                                "createdAt": "2026-11-28T15:30:00Z",
+                                                "expiresAt": "2026-12-05T15:30:00Z",
+                                                "usedAt": null
                                             }
                                         ]
                                     }
@@ -107,6 +109,50 @@
                             }
                         }
                     },
+                    "401": {
+                        "description": "X-User-Id is missing or is not a user id",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                },
+                                "examples": {
+                                    "No user": {
+                                        "description": "No user",
+                                        "value": {
+                                            "type": "about:blank",
+                                            "title": "Unauthorized",
+                                            "status": 401,
+                                            "detail": "The request has no valid X-User-Id header from the API gateway",
+                                            "instance": "/api/v1/buildings"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "The signed-in user is not the administrator of this building",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                },
+                                "examples": {
+                                    "Another building": {
+                                        "description": "Another building",
+                                        "value": {
+                                            "type": "about:blank",
+                                            "title": "Forbidden",
+                                            "status": 403,
+                                            "detail": "Only the administrator of building 7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d can manage its invitations",
+                                            "instance": "/api/v1/invitations"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
                     "404": {
                         "description": "No building has that identifier",
                         "content": {
@@ -136,7 +182,7 @@
                     "Invitations"
                 ],
                 "summary": "Invite a resident to a building",
-                "description": "Generates an invitation with a unique random code for the building (US06). The invitation starts as PENDING and the administrator shares the code with the resident.",
+                "description": "Creates an invitation of the building's administrator for an OWNER or a TENANT (US06). Only the administrator of the building can invite (X-User-Id set by the gateway). The response carries a single-use token and an invitationUrl (token in the fragment, #token=) that the administrator shares, for example by WhatsApp; the token is stored only as a hash and is not shown again. The invitation expires after 7 days.",
                 "operationId": "inviteResident",
                 "requestBody": {
                     "description": "Building the resident is invited to",
@@ -149,7 +195,8 @@
                                 "Invitation": {
                                     "description": "Invitation",
                                     "value": {
-                                        "buildingId": "7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d"
+                                        "buildingId": "7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d",
+                                        "occupancy": "OWNER"
                                     }
                                 }
                             }
@@ -163,17 +210,20 @@
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "$ref": "#/components/schemas/InvitationResponse"
+                                    "$ref": "#/components/schemas/CreatedInvitationResponse"
                                 },
                                 "examples": {
-                                    "Pending invitation": {
-                                        "description": "Pending invitation",
+                                    "Pending invitation with its token": {
+                                        "description": "Pending invitation with its token",
                                         "value": {
                                             "id": "b7e6d5c4-3a2b-4c1d-9e8f-7a6b5c4d3e2f",
                                             "buildingId": "7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d",
-                                            "code": "RUMI-7K2M9QXD",
+                                            "occupancy": "OWNER",
                                             "status": "PENDING",
-                                            "createdAt": "2026-10-06T15:30:00Z"
+                                            "createdAt": "2026-11-28T15:30:00Z",
+                                            "expiresAt": "2026-12-05T15:30:00Z",
+                                            "token": "3q2-7wE5vL0nYk9sXc4R1aB8dF6gH2jK5mN7pQ9rS1t",
+                                            "invitationUrl": "http://localhost:4200/invitacion#token=3q2-7wE5vL0nYk9sXc4R1aB8dF6gH2jK5mN7pQ9rS1t"
                                         }
                                     }
                                 }
@@ -181,15 +231,15 @@
                         }
                     },
                     "400": {
-                        "description": "buildingId is missing or is not a valid UUID",
+                        "description": "buildingId or occupancy is missing or invalid",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/ProblemDetail"
                                 },
                                 "examples": {
-                                    "Missing building id": {
-                                        "description": "Missing building id",
+                                    "Missing fields": {
+                                        "description": "Missing fields",
                                         "value": {
                                             "type": "about:blank",
                                             "title": "Bad Request",
@@ -197,8 +247,53 @@
                                             "detail": "Invalid request content.",
                                             "instance": "/api/v1/invitations",
                                             "errors": {
-                                                "buildingId": "must not be null"
+                                                "buildingId": "must not be null",
+                                                "occupancy": "must not be null"
                                             }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "X-User-Id is missing or is not a user id: the request did not go through the gateway",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                },
+                                "examples": {
+                                    "No user": {
+                                        "description": "No user",
+                                        "value": {
+                                            "type": "about:blank",
+                                            "title": "Unauthorized",
+                                            "status": 401,
+                                            "detail": "The request has no valid X-User-Id header from the API gateway",
+                                            "instance": "/api/v1/buildings"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "The signed-in user is not an ADMINISTRATOR, or does not administer this building",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                },
+                                "examples": {
+                                    "Another building": {
+                                        "description": "Another building",
+                                        "value": {
+                                            "type": "about:blank",
+                                            "title": "Forbidden",
+                                            "status": 403,
+                                            "detail": "Only the administrator of building 7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d can manage its invitations",
+                                            "instance": "/api/v1/invitations"
                                         }
                                     }
                                 }
@@ -221,6 +316,187 @@
                                             "status": 404,
                                             "detail": "Building 7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d was not found",
                                             "instance": "/api/v1/invitations"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/invitations/accept": {
+            "post": {
+                "tags": [
+                    "Invitations"
+                ],
+                "summary": "Accept an invitation",
+                "description": "The signed-in RESIDENT accepts an invitation with its token (US06): it joins the building as OWNER or TENANT, and IAM adds the building to the resident. Then call POST /api/v1/users/me/token (rumi-iam-service), retrying briefly, to get a token whose buildingIds include the building. Accepting again with the same token returns the same result.",
+                "operationId": "acceptInvitation",
+                "requestBody": {
+                    "description": "Token of the invitation",
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/AcceptInvitationRequest"
+                            },
+                            "examples": {
+                                "Token": {
+                                    "description": "Token",
+                                    "value": {
+                                        "token": "3q2-7wE5vL0nYk9sXc4R1aB8dF6gH2jK5mN7pQ9rS1t"
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "The resident belongs to the building",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BuildingResidentResponse"
+                                },
+                                "examples": {
+                                    "Joined": {
+                                        "description": "Joined",
+                                        "value": {
+                                            "buildingId": "7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d",
+                                            "occupancy": "OWNER",
+                                            "joinedAt": "2026-11-29T10:00:00Z"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "The token is missing",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "X-User-Id is missing or is not a user id",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                },
+                                "examples": {
+                                    "No user": {
+                                        "description": "No user",
+                                        "value": {
+                                            "type": "about:blank",
+                                            "title": "Unauthorized",
+                                            "status": 401,
+                                            "detail": "The request has no valid X-User-Id header from the API gateway",
+                                            "instance": "/api/v1/buildings"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "The signed-in user is not a RESIDENT",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                },
+                                "examples": {
+                                    "Not a resident": {
+                                        "description": "Not a resident",
+                                        "value": {
+                                            "type": "about:blank",
+                                            "title": "Forbidden",
+                                            "status": 403,
+                                            "detail": "This action is only for residents",
+                                            "instance": "/api/v1/invitations/accept"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "No invitation has that token",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                },
+                                "examples": {
+                                    "Unknown token": {
+                                        "description": "Unknown token",
+                                        "value": {
+                                            "type": "about:blank",
+                                            "title": "Not Found",
+                                            "status": 404,
+                                            "detail": "Invitation not found",
+                                            "instance": "/api/v1/invitations/accept"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Another user already used the invitation, or the user is already a resident of the building",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                },
+                                "examples": {
+                                    "Used": {
+                                        "description": "Used",
+                                        "value": {
+                                            "type": "about:blank",
+                                            "title": "Conflict",
+                                            "status": 409,
+                                            "detail": "The invitation has already been used",
+                                            "instance": "/api/v1/invitations/accept"
+                                        }
+                                    },
+                                    "Already a resident": {
+                                        "description": "Already a resident",
+                                        "value": {
+                                            "type": "about:blank",
+                                            "title": "Conflict",
+                                            "status": 409,
+                                            "detail": "The user is already a resident of building 7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d",
+                                            "instance": "/api/v1/invitations/accept"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "410": {
+                        "description": "The invitation has expired",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                },
+                                "examples": {
+                                    "Expired": {
+                                        "description": "Expired",
+                                        "value": {
+                                            "type": "about:blank",
+                                            "title": "Gone",
+                                            "status": 410,
+                                            "detail": "The invitation has expired",
+                                            "instance": "/api/v1/invitations/accept"
                                         }
                                     }
                                 }
@@ -434,7 +710,7 @@
                                             "type": "about:blank",
                                             "title": "Forbidden",
                                             "status": 403,
-                                            "detail": "Only an administrator can register a building",
+                                            "detail": "This action is only for administrators",
                                             "instance": "/api/v1/buildings"
                                         }
                                     }
@@ -882,22 +1158,32 @@
         "schemas": {
             "InvitationRequest": {
                 "type": "object",
-                "description": "Data required to invite a resident to a building",
+                "description": "Building the resident is invited to and how the resident lives in it",
                 "properties": {
                     "buildingId": {
                         "type": "string",
                         "format": "uuid",
-                        "description": "Identifier of the building the resident is invited to",
+                        "description": "Identifier of the building; the signed-in user must be its administrator",
                         "example": "7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d"
+                    },
+                    "occupancy": {
+                        "type": "string",
+                        "description": "OWNER (propietario) or TENANT (inquilino)",
+                        "enum": [
+                            "OWNER",
+                            "TENANT"
+                        ],
+                        "example": "OWNER"
                     }
                 },
                 "required": [
-                    "buildingId"
+                    "buildingId",
+                    "occupancy"
                 ]
             },
-            "InvitationResponse": {
+            "CreatedInvitationResponse": {
                 "type": "object",
-                "description": "An invitation for a resident to join a building",
+                "description": "The new invitation with its single-use token. The token is shown only in this response: it is stored as a hash and cannot be read again",
                 "properties": {
                     "id": {
                         "type": "string",
@@ -908,18 +1194,21 @@
                     "buildingId": {
                         "type": "string",
                         "format": "uuid",
-                        "description": "Identifier of the building the resident is invited to",
+                        "description": "Identifier of the building",
                         "example": "7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d"
                     },
-                    "code": {
+                    "occupancy": {
                         "type": "string",
-                        "description": "Unique random code the resident enters to join the building",
-                        "example": "RUMI-7K2M9QXD",
-                        "maxLength": 20
+                        "description": "OWNER (propietario) or TENANT (inquilino)",
+                        "enum": [
+                            "OWNER",
+                            "TENANT"
+                        ],
+                        "example": "OWNER"
                     },
                     "status": {
                         "type": "string",
-                        "description": "PENDING until the code is used; USED or EXPIRED afterwards",
+                        "description": "PENDING",
                         "enum": [
                             "PENDING",
                             "USED",
@@ -931,7 +1220,23 @@
                         "type": "string",
                         "format": "date-time",
                         "description": "Moment the invitation was created (UTC)",
-                        "example": "2026-10-06T15:30:00Z"
+                        "example": "2026-11-28T15:30:00Z"
+                    },
+                    "expiresAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "Moment the invitation stops working (UTC)",
+                        "example": "2026-12-05T15:30:00Z"
+                    },
+                    "token": {
+                        "type": "string",
+                        "description": "Single-use token for POST /api/v1/invitations/accept",
+                        "example": "3q2-7wE5vL0nYk9sXc4R1aB8dF6gH2jK5mN7pQ9rS1t"
+                    },
+                    "invitationUrl": {
+                        "type": "string",
+                        "description": "Link for the administrator to share (for example, by WhatsApp or as a QR code). The token is in the fragment, so browsers never send it to a server",
+                        "example": "http://localhost:4200/invitacion#token=3q2-7wE5vL0nYk9sXc4R1aB8dF6gH2jK5mN7pQ9rS1t"
                     }
                 }
             },
@@ -959,6 +1264,49 @@
                     "properties": {
                         "type": "object",
                         "additionalProperties": {}
+                    }
+                }
+            },
+            "AcceptInvitationRequest": {
+                "type": "object",
+                "description": "Token of the invitation, taken from the #token= fragment of its link",
+                "properties": {
+                    "token": {
+                        "type": "string",
+                        "description": "Single-use token of the invitation",
+                        "example": "3q2-7wE5vL0nYk9sXc4R1aB8dF6gH2jK5mN7pQ9rS1t",
+                        "maxLength": 100,
+                        "minLength": 0
+                    }
+                },
+                "required": [
+                    "token"
+                ]
+            },
+            "BuildingResidentResponse": {
+                "type": "object",
+                "description": "The building the resident joined",
+                "properties": {
+                    "buildingId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Identifier of the building",
+                        "example": "7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d"
+                    },
+                    "occupancy": {
+                        "type": "string",
+                        "description": "OWNER (propietario) or TENANT (inquilino)",
+                        "enum": [
+                            "OWNER",
+                            "TENANT"
+                        ],
+                        "example": "OWNER"
+                    },
+                    "joinedAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "Moment the resident accepted the invitation (UTC)",
+                        "example": "2026-11-29T10:00:00Z"
                     }
                 }
             },
@@ -1152,6 +1500,61 @@
                 "required": [
                     "status"
                 ]
+            },
+            "InvitationResponse": {
+                "type": "object",
+                "description": "An invitation of the building, without its token",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Identifier generated by the service",
+                        "example": "b7e6d5c4-3a2b-4c1d-9e8f-7a6b5c4d3e2f"
+                    },
+                    "buildingId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Identifier of the building the resident is invited to",
+                        "example": "7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d"
+                    },
+                    "occupancy": {
+                        "type": "string",
+                        "description": "OWNER (propietario) or TENANT (inquilino)",
+                        "enum": [
+                            "OWNER",
+                            "TENANT"
+                        ],
+                        "example": "OWNER"
+                    },
+                    "status": {
+                        "type": "string",
+                        "description": "PENDING until a resident accepts it; USED afterwards; EXPIRED when its time is over",
+                        "enum": [
+                            "PENDING",
+                            "USED",
+                            "EXPIRED"
+                        ],
+                        "example": "PENDING"
+                    },
+                    "createdAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "Moment the invitation was created (UTC)",
+                        "example": "2026-11-28T15:30:00Z"
+                    },
+                    "expiresAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "Moment the invitation stops working (UTC), 7 days after it was created by default",
+                        "example": "2026-12-05T15:30:00Z"
+                    },
+                    "usedAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "Moment a resident accepted it (UTC); null while pending",
+                        "example": null
+                    }
+                }
             }
         }
     }

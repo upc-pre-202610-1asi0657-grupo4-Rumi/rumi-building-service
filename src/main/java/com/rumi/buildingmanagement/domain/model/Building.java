@@ -1,5 +1,6 @@
 package com.rumi.buildingmanagement.domain.model;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -33,10 +34,16 @@ public final class Building {
     }
 
     /**
-     * Creates an invitation for a resident to join this building.
+     * Creates an invitation for a resident to join this building, on behalf of its administrator.
      */
-    public ResidentInvitation generateInvitation(String code, Instant createdAt) {
-        return ResidentInvitation.generate(UUID.randomUUID(), id, code, createdAt);
+    public ResidentInvitation generateInvitation(OccupancyType occupancy, String tokenHash, Instant createdAt,
+                                                 Duration timeToLive) {
+        return ResidentInvitation.issue(UUID.randomUUID(), id, occupancy, tokenHash, administratorUserId,
+                createdAt, timeToLive);
+    }
+
+    public boolean isAdministeredBy(UUID userId) {
+        return administratorUserId.equals(userId);
     }
 
     /**

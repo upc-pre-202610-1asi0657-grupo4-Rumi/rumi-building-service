@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rumi.buildingmanagement.domain.event.BuildingEventOutbox;
 import com.rumi.buildingmanagement.domain.event.BuildingRegistered;
+import com.rumi.buildingmanagement.domain.event.ResidentJoinedBuilding;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,6 +29,14 @@ public class JpaBuildingEventOutbox implements BuildingEventOutbox {
     public void add(BuildingRegistered event) {
         repository.save(new OutboxEventJpaEntity(
                 event.eventId(), event.buildingId(), BuildingRegistered.EVENT_TYPE, toJson(event), event.occurredAt()));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void add(ResidentJoinedBuilding event) {
+        repository.save(new OutboxEventJpaEntity(
+                event.eventId(), event.buildingId(), ResidentJoinedBuilding.EVENT_TYPE, toJson(event),
+                event.occurredAt()));
     }
 
     private String toJson(Object event) {

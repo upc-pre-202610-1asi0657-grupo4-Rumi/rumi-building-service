@@ -5,6 +5,7 @@ import com.rumi.buildingmanagement.domain.repository.ResidentInvitationRepositor
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Repository
@@ -29,8 +30,8 @@ public class JpaResidentInvitationRepository implements ResidentInvitationReposi
     }
 
     @Override
-    public boolean existsByCode(String code) {
-        return springDataRepository.existsByCode(code);
+    public Optional<ResidentInvitation> findByTokenHashForUpdate(String tokenHash) {
+        return springDataRepository.findByTokenHash(tokenHash).map(this::toDomain);
     }
 
     @Override
@@ -42,9 +43,14 @@ public class JpaResidentInvitationRepository implements ResidentInvitationReposi
         return new ResidentInvitationJpaEntity(
                 invitation.getId(),
                 springDataBuildingRepository.getReferenceById(invitation.getBuildingId()),
-                invitation.getCode(),
+                invitation.getOccupancy(),
+                invitation.getTokenHash(),
+                invitation.getInvitedBy(),
                 invitation.getStatus(),
-                invitation.getCreatedAt()
+                invitation.getCreatedAt(),
+                invitation.getExpiresAt(),
+                invitation.getUsedAt(),
+                invitation.getUsedBy()
         );
     }
 
@@ -52,9 +58,14 @@ public class JpaResidentInvitationRepository implements ResidentInvitationReposi
         return new ResidentInvitation(
                 entity.getId(),
                 entity.getBuilding().getId(),
-                entity.getCode(),
+                entity.getOccupancy(),
+                entity.getTokenHash(),
+                entity.getInvitedBy(),
                 entity.getStatus(),
-                entity.getCreatedAt()
+                entity.getCreatedAt(),
+                entity.getExpiresAt(),
+                entity.getUsedAt(),
+                entity.getUsedBy()
         );
     }
 }

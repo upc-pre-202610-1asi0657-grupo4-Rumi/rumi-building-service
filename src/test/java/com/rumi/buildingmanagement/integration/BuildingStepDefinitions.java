@@ -26,6 +26,8 @@ public class BuildingStepDefinitions {
     private ResponseEntity<String> response;
     private UUID buildingId;
     private UUID administratorId;
+    private String invitationToken;
+    private UUID residentId;
 
     @Autowired
     private SpringDataOutboxEventRepository outboxEvents;
@@ -78,7 +80,51 @@ public class BuildingStepDefinitions {
 
     @When("I generate a resident invitation for that building")
     public void generateInvitation() {
-        response = post("/api/v1/invitations", "{\"buildingId\":\"" + buildingId + "\"}");
+        response = post("/api/v1/invitations",
+                "{\"buildingId\":\"" + buildingId + "\",\"occupancy\":\"TENANT\"}", administratorHeaders());
+        if (response.getStatusCode().value() == 201) {
+            try {
+                invitationToken = objectMapper.readTree(response.getBody()).get("token").asText();
+            } catch (Exception exception) {
+                throw new AssertionError("Could not read the invitation token", exception);
+            }
+        }
+    }
+
+    @When("a resident accepts the invitation")
+    public void aResidentAccepts() {
+        residentId = UUID.randomUUID();
+        response = post("/api/v1/invitations/accept", "{\"token\":\"" + invitationToken + "\"}",
+                residentHeaders(residentId));
+    }
+
+    @When("another resident accepts the same invitation")
+    public void anotherResidentAccepts() {
+        response = post("/api/v1/invitations/accept", "{\"token\":\"" + invitationToken + "\"}",
+                residentHeaders(UUID.randomUUID()));
+    }
+
+    @Then("the resident joined the building as {string}")
+    public void theResidentJoined(String occupancy) throws Exception {
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        JsonNode body = objectMapper.readTree(response.getBody());
+        assertThat(body.get("buildingId").asText()).isEqualTo(buildingId.toString());
+        assertThat(body.get("occupancy").asText()).isEqualTo(occupancy);
+    }
+
+    @Then("a {string} event for the building and the resident waits in the outbox")
+    public void residentEventWaitsInTheOutbox(String eventType) throws Exception {
+        OutboxEventJpaEntity event = outboxEvents.findAll().stream()
+                .filter(candidate -> candidate.getAggregateId().equals(buildingId))
+                .filter(candidate -> candidate.getEventType().equals(eventType))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("No " + eventType + " for building " + buildingId));
+        assertThat(event.getPublishedAt()).isNull();
+        JsonNode payload = objectMapper.readTree(event.getPayload());
+        assertThat(payload.get("eventId").asText()).isEqualTo(event.getEventId().toString());
+        assertThat(payload.get("residentId").asText()).isEqualTo(residentId.toString());
+        assertThat(payload.get("occupancy").asText()).isEqualTo("TENANT");
+        assertThat(payload.has("invitationId")).isTrue();
     }
 
     @When("I register an {string} sensor in zone {string}")
@@ -109,10 +155,12 @@ public class BuildingStepDefinitions {
 
     @Then("the invitation is listed for that building")
     public void invitationIsListed() throws Exception {
-        response = context.http.getForEntity(
-                context.url("/api/v1/invitations?buildingId=" + buildingId), String.class);
+        response = context.http.exchange(context.url("/api/v1/invitations?buildingId=" + buildingId),
+                HttpMethod.GET, new HttpEntity<>(administratorHeaders()), String.class);
         assertThat(response.getStatusCode().value()).isEqualTo(200);
-        assertThat(objectMapper.readTree(response.getBody())).hasSize(1);
+        JsonNode invitations = objectMapper.readTree(response.getBody());
+        assertThat(invitations).hasSize(1);
+        assertThat(invitations.get(0).has("token")).isFalse();
     }
 
     @Then("the sensor response has status {int} and state {string}")
@@ -127,6 +175,20 @@ public class BuildingStepDefinitions {
                 context.url("/api/v1/buildings/" + buildingId + "/sensors"), String.class);
         assertThat(response.getStatusCode().value()).isEqualTo(200);
         assertThat(objectMapper.readTree(response.getBody())).hasSize(1);
+    }
+
+    private static HttpHeaders residentHeaders(UUID userId) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("X-User-Id", userId.toString());
+        headers.set("X-Role", "RESIDENT");
+        return headers;
+    }
+
+    private HttpHeaders administratorHeaders() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("X-User-Id", administratorId.toString());
+        headers.set("X-Role", "ADMINISTRATOR");
+        return headers;
     }
 
     private void postBuilding(String name, UUID administratorId) {

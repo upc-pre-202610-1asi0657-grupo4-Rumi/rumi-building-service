@@ -36,6 +36,10 @@ spring:
       mandatory: true
 
 rumi:
+  invitations:
+    # How long an invitation can be accepted, and the frontend page that opens it (<base-url>#token=...).
+    ttl: ${INVITATION_TTL:P7D}
+    base-url: ${INVITATION_BASE_URL:http://localhost:4200/invitacion}
   messaging:
     # true: the outbox relay publishes to RabbitMQ; false: it only logs the events (dev profile).
     enabled: ${MESSAGING_ENABLED:true}

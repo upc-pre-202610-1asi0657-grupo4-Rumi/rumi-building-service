@@ -6,6 +6,6 @@ package com.rumi.buildingmanagement.infrastructure.web;
 public class NotAdministratorException extends RuntimeException {
 
     public NotAdministratorException() {
-        super("Only an administrator can register a building");
+        super("This action is only for administrators");
     }
 }
