@@ -1,6 +1,7 @@
 package com.rumi.buildingmanagement.infrastructure.persistence;
 
 import com.rumi.buildingmanagement.domain.model.InvitationStatus;
+import com.rumi.buildingmanagement.domain.model.OccupancyType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -25,8 +26,15 @@ public class ResidentInvitationJpaEntity {
     @JoinColumn(name = "building_id", nullable = false)
     private BuildingJpaEntity building;
 
-    @Column(nullable = false, unique = true, length = 20)
-    private String code;
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 10)
+    private OccupancyType occupancy;
+
+    @Column(name = "token_hash", nullable = false, unique = true, length = 64)
+    private String tokenHash;
+
+    @Column(name = "invited_by", nullable = false)
+    private UUID invitedBy;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
@@ -35,21 +43,31 @@ public class ResidentInvitationJpaEntity {
     @Column(nullable = false)
     private Instant createdAt;
 
+    @Column(name = "expires_at", nullable = false)
+    private Instant expiresAt;
+
+    @Column(name = "used_at")
+    private Instant usedAt;
+
+    @Column(name = "used_by")
+    private UUID usedBy;
+
     protected ResidentInvitationJpaEntity() {
     }
 
-    public ResidentInvitationJpaEntity(
-            UUID id,
-            BuildingJpaEntity building,
-            String code,
-            InvitationStatus status,
-            Instant createdAt
-    ) {
+    public ResidentInvitationJpaEntity(UUID id, BuildingJpaEntity building, OccupancyType occupancy, String tokenHash,
+                                       UUID invitedBy, InvitationStatus status, Instant createdAt, Instant expiresAt,
+                                       Instant usedAt, UUID usedBy) {
         this.id = id;
         this.building = building;
-        this.code = code;
+        this.occupancy = occupancy;
+        this.tokenHash = tokenHash;
+        this.invitedBy = invitedBy;
         this.status = status;
         this.createdAt = createdAt;
+        this.expiresAt = expiresAt;
+        this.usedAt = usedAt;
+        this.usedBy = usedBy;
     }
 
     public UUID getId() {
@@ -60,8 +78,16 @@ public class ResidentInvitationJpaEntity {
         return building;
     }
 
-    public String getCode() {
-        return code;
+    public OccupancyType getOccupancy() {
+        return occupancy;
+    }
+
+    public String getTokenHash() {
+        return tokenHash;
+    }
+
+    public UUID getInvitedBy() {
+        return invitedBy;
     }
 
     public InvitationStatus getStatus() {
@@ -70,5 +96,17 @@ public class ResidentInvitationJpaEntity {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public Instant getExpiresAt() {
+        return expiresAt;
+    }
+
+    public Instant getUsedAt() {
+        return usedAt;
+    }
+
+    public UUID getUsedBy() {
+        return usedBy;
     }
 }

@@ -9,7 +9,5 @@ public interface ResidentInvitationRepository {
 
     List<ResidentInvitation> findByBuildingId(UUID buildingId);
 
-    boolean existsByCode(String code);
-
     ResidentInvitation save(ResidentInvitation invitation);
 }

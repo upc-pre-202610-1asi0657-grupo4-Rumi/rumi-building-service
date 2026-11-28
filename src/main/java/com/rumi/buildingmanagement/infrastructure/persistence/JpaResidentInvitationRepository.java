@@ -29,11 +29,6 @@ public class JpaResidentInvitationRepository implements ResidentInvitationReposi
     }
 
     @Override
-    public boolean existsByCode(String code) {
-        return springDataRepository.existsByCode(code);
-    }
-
-    @Override
     public ResidentInvitation save(ResidentInvitation invitation) {
         return toDomain(springDataRepository.save(toEntity(invitation)));
     }
@@ -42,9 +37,14 @@ public class JpaResidentInvitationRepository implements ResidentInvitationReposi
         return new ResidentInvitationJpaEntity(
                 invitation.getId(),
                 springDataBuildingRepository.getReferenceById(invitation.getBuildingId()),
-                invitation.getCode(),
+                invitation.getOccupancy(),
+                invitation.getTokenHash(),
+                invitation.getInvitedBy(),
                 invitation.getStatus(),
-                invitation.getCreatedAt()
+                invitation.getCreatedAt(),
+                invitation.getExpiresAt(),
+                invitation.getUsedAt(),
+                invitation.getUsedBy()
         );
     }
 
@@ -52,9 +52,14 @@ public class JpaResidentInvitationRepository implements ResidentInvitationReposi
         return new ResidentInvitation(
                 entity.getId(),
                 entity.getBuilding().getId(),
-                entity.getCode(),
+                entity.getOccupancy(),
+                entity.getTokenHash(),
+                entity.getInvitedBy(),
                 entity.getStatus(),
-                entity.getCreatedAt()
+                entity.getCreatedAt(),
+                entity.getExpiresAt(),
+                entity.getUsedAt(),
+                entity.getUsedBy()
         );
     }
 }

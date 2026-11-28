@@ -113,7 +113,7 @@ class BuildingControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(BuildingFixtures.BUILDING_JSON))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.detail").value("Only an administrator can register a building"));
+                .andExpect(jsonPath("$.detail").value("This action is only for administrators"));
 
         verifyNoInteractions(buildingService);
     }

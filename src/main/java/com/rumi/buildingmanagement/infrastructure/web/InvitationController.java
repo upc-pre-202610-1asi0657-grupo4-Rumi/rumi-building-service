@@ -1,7 +1,7 @@
 package com.rumi.buildingmanagement.infrastructure.web;
 
 import com.rumi.buildingmanagement.application.BuildingApplicationService;
-import com.rumi.buildingmanagement.domain.model.ResidentInvitation;
+import com.rumi.buildingmanagement.infrastructure.web.dto.CreatedInvitationResponseDto;
 import com.rumi.buildingmanagement.infrastructure.web.dto.InvitationRequestDto;
 import com.rumi.buildingmanagement.infrastructure.web.dto.InvitationResponseDto;
 import io.swagger.v3.oas.annotations.Operation;
@@ -42,8 +42,11 @@ public class InvitationController {
 
     @Operation(
             summary = "Invite a resident to a building",
-            description = "Generates an invitation with a unique random code for the building (US06). "
-                    + "The invitation starts as PENDING and the administrator shares the code with the resident."
+            description = "Creates an invitation of the building's administrator for an OWNER or a TENANT (US06). "
+                    + "Only the administrator of the building can invite (X-User-Id set by the gateway). The response "
+                    + "carries a single-use token and an invitationUrl (token in the fragment, #token=) that the "
+                    + "administrator shares, for example by WhatsApp; the token is stored only as a hash and is not "
+                    + "shown again. The invitation expires after 7 days."
     )
     @io.swagger.v3.oas.annotations.parameters.RequestBody(
             required = true,
@@ -59,23 +62,42 @@ public class InvitationController {
             description = "Invitation created",
             content = @Content(
                     mediaType = MediaType.APPLICATION_JSON_VALUE,
-                    schema = @Schema(implementation = InvitationResponseDto.class),
+                    schema = @Schema(implementation = CreatedInvitationResponseDto.class),
                     examples = @ExampleObject(
-                            name = "Pending invitation",
+                            name = "Pending invitation with its token",
                             value = OpenApiExamples.INVITATION_RESPONSE
                     )
             )
     )
     @ApiResponse(
             responseCode = "400",
-            description = "buildingId is missing or is not a valid UUID",
+            description = "buildingId or occupancy is missing or invalid",
             content = @Content(
                     mediaType = OpenApiExamples.PROBLEM_JSON,
                     schema = @Schema(implementation = ProblemDetail.class),
                     examples = @ExampleObject(
-                            name = "Missing building id",
+                            name = "Missing fields",
                             value = OpenApiExamples.INVITATION_VALIDATION_ERROR
                     )
+            )
+    )
+    @ApiResponse(
+            responseCode = "401",
+            description = "X-User-Id is missing or is not a user id: the request did not go through the gateway",
+            content = @Content(
+                    mediaType = OpenApiExamples.PROBLEM_JSON,
+                    schema = @Schema(implementation = ProblemDetail.class),
+                    examples = @ExampleObject(name = "No user", value = OpenApiExamples.MISSING_USER_ID_ERROR)
+            )
+    )
+    @ApiResponse(
+            responseCode = "403",
+            description = "The signed-in user is not an ADMINISTRATOR, or does not administer this building",
+            content = @Content(
+                    mediaType = OpenApiExamples.PROBLEM_JSON,
+                    schema = @Schema(implementation = ProblemDetail.class),
+                    examples = @ExampleObject(name = "Another building",
+                            value = OpenApiExamples.NOT_BUILDING_ADMINISTRATOR_ERROR)
             )
     )
     @ApiResponse(
@@ -92,15 +114,18 @@ public class InvitationController {
     )
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public InvitationResponseDto inviteResident(@Valid @RequestBody InvitationRequestDto request) {
-        ResidentInvitation invitation = buildingService.inviteResident(request.buildingId());
-        return mapper.toResponse(invitation);
+    public CreatedInvitationResponseDto inviteResident(
+            @Valid @RequestBody InvitationRequestDto request,
+            @Parameter(hidden = true) @CurrentAdministratorId UUID administratorId
+    ) {
+        return mapper.toCreatedResponse(
+                buildingService.inviteResident(administratorId, request.buildingId(), request.occupancy()));
     }
 
     @Operation(
             summary = "List the invitations of a building",
-            description = "Returns the invitations generated for the building, newest first (US06). "
-                    + "The list is empty when the building has no invitations yet."
+            description = "Returns the invitations of the building, newest first, to its administrator (US06). "
+                    + "The tokens are never listed. The list is empty when the building has no invitations yet."
     )
     @ApiResponse(
             responseCode = "200",
@@ -133,6 +158,25 @@ public class InvitationController {
             )
     )
     @ApiResponse(
+            responseCode = "401",
+            description = "X-User-Id is missing or is not a user id",
+            content = @Content(
+                    mediaType = OpenApiExamples.PROBLEM_JSON,
+                    schema = @Schema(implementation = ProblemDetail.class),
+                    examples = @ExampleObject(name = "No user", value = OpenApiExamples.MISSING_USER_ID_ERROR)
+            )
+    )
+    @ApiResponse(
+            responseCode = "403",
+            description = "The signed-in user is not the administrator of this building",
+            content = @Content(
+                    mediaType = OpenApiExamples.PROBLEM_JSON,
+                    schema = @Schema(implementation = ProblemDetail.class),
+                    examples = @ExampleObject(name = "Another building",
+                            value = OpenApiExamples.NOT_BUILDING_ADMINISTRATOR_ERROR)
+            )
+    )
+    @ApiResponse(
             responseCode = "404",
             description = "No building has that identifier",
             content = @Content(
@@ -151,9 +195,10 @@ public class InvitationController {
                     required = true,
                     example = "7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d"
             )
-            @RequestParam UUID buildingId
+            @RequestParam UUID buildingId,
+            @Parameter(hidden = true) @CurrentAdministratorId UUID administratorId
     ) {
-        return buildingService.listInvitations(buildingId).stream()
+        return buildingService.listInvitations(administratorId, buildingId).stream()
                 .map(mapper::toResponse)
                 .toList();
     }

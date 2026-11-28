@@ -21,11 +21,6 @@ final class InMemoryResidentInvitationRepository implements ResidentInvitationRe
     }
 
     @Override
-    public boolean existsByCode(String code) {
-        return invitations.stream().anyMatch(invitation -> invitation.getCode().equals(code));
-    }
-
-    @Override
     public ResidentInvitation save(ResidentInvitation invitation) {
         invitations.add(invitation);
         return invitation;

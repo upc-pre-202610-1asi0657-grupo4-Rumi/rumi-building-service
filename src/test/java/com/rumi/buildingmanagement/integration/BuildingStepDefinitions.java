@@ -78,7 +78,8 @@ public class BuildingStepDefinitions {
 
     @When("I generate a resident invitation for that building")
     public void generateInvitation() {
-        response = post("/api/v1/invitations", "{\"buildingId\":\"" + buildingId + "\"}");
+        response = post("/api/v1/invitations",
+                "{\"buildingId\":\"" + buildingId + "\",\"occupancy\":\"TENANT\"}", administratorHeaders());
     }
 
     @When("I register an {string} sensor in zone {string}")
@@ -109,10 +110,12 @@ public class BuildingStepDefinitions {
 
     @Then("the invitation is listed for that building")
     public void invitationIsListed() throws Exception {
-        response = context.http.getForEntity(
-                context.url("/api/v1/invitations?buildingId=" + buildingId), String.class);
+        response = context.http.exchange(context.url("/api/v1/invitations?buildingId=" + buildingId),
+                HttpMethod.GET, new HttpEntity<>(administratorHeaders()), String.class);
         assertThat(response.getStatusCode().value()).isEqualTo(200);
-        assertThat(objectMapper.readTree(response.getBody())).hasSize(1);
+        JsonNode invitations = objectMapper.readTree(response.getBody());
+        assertThat(invitations).hasSize(1);
+        assertThat(invitations.get(0).has("token")).isFalse();
     }
 
     @Then("the sensor response has status {int} and state {string}")
@@ -127,6 +130,13 @@ public class BuildingStepDefinitions {
                 context.url("/api/v1/buildings/" + buildingId + "/sensors"), String.class);
         assertThat(response.getStatusCode().value()).isEqualTo(200);
         assertThat(objectMapper.readTree(response.getBody())).hasSize(1);
+    }
+
+    private HttpHeaders administratorHeaders() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("X-User-Id", administratorId.toString());
+        headers.set("X-Role", "ADMINISTRATOR");
+        return headers;
     }
 
     private void postBuilding(String name, UUID administratorId) {

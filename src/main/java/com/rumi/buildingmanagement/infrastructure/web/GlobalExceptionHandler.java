@@ -1,5 +1,6 @@
 package com.rumi.buildingmanagement.infrastructure.web;
 
+import com.rumi.buildingmanagement.application.NotBuildingAdministratorException;
 import com.rumi.buildingmanagement.application.ResourceNotFoundException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -46,6 +47,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(MissingUserIdException.class)
     public ProblemDetail handleMissingUserId(MissingUserIdException exception) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, exception.getMessage());
+    }
+
+    @ExceptionHandler(NotBuildingAdministratorException.class)
+    public ProblemDetail handleNotBuildingAdministrator(NotBuildingAdministratorException exception) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, exception.getMessage());
     }
 
     @ExceptionHandler(NotAdministratorException.class)

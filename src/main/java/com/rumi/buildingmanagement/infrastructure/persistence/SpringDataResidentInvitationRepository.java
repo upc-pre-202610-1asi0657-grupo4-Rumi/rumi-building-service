@@ -8,6 +8,4 @@ import java.util.UUID;
 public interface SpringDataResidentInvitationRepository extends JpaRepository<ResidentInvitationJpaEntity, UUID> {
 
     List<ResidentInvitationJpaEntity> findByBuilding_IdOrderByCreatedAtDescIdAsc(UUID buildingId);
-
-    boolean existsByCode(String code);
 }

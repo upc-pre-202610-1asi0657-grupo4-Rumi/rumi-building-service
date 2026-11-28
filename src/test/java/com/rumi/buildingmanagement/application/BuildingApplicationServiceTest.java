@@ -6,6 +6,7 @@ import com.rumi.buildingmanagement.domain.event.BuildingRegistered;
 import com.rumi.buildingmanagement.domain.model.Building;
 import com.rumi.buildingmanagement.domain.model.BuildingStatus;
 import com.rumi.buildingmanagement.domain.model.InvitationStatus;
+import com.rumi.buildingmanagement.domain.model.OccupancyType;
 import com.rumi.buildingmanagement.domain.model.ResidentInvitation;
 import com.rumi.buildingmanagement.domain.model.Sensor;
 import com.rumi.buildingmanagement.domain.model.SensorStatus;
@@ -14,12 +15,11 @@ import com.rumi.buildingmanagement.domain.repository.BuildingRepository;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.List;
 import java.util.UUID;
 
@@ -35,11 +35,12 @@ class BuildingApplicationServiceTest {
             new InMemoryResidentInvitationRepository();
     private static final Instant NOW = Instant.parse("2026-11-28T06:00:00Z");
 
-    private final Deque<String> codes = new ArrayDeque<>();
+    private final FakeInvitationTokenGenerator tokens = new FakeInvitationTokenGenerator();
     private final List<BuildingRegistered> outbox = new ArrayList<>();
     private final BuildingEventOutbox eventOutbox = outbox::add;
     private final BuildingApplicationService service = new BuildingApplicationService(
-            repository, sensorRepository, invitationRepository, codes::removeFirst, eventOutbox,
+            repository, sensorRepository, invitationRepository, tokens, new InvitationPolicy(Duration.ofDays(7)),
+            eventOutbox,
             Clock.fixed(NOW, ZoneOffset.UTC));
 
     @Test
@@ -184,53 +185,71 @@ class BuildingApplicationServiceTest {
                 .hasMessage("Sensor " + unknownId + " was not found");
     }
 
+    // --- Invitations
+
+    private static final UUID STRANGER_ID = UUID.fromString("0e5a7c9b-1d3f-4b6a-8c2e-4f6a8b0c2d4e");
+
     @Test
-    void invitesAResidentWithAPendingInvitation() {
+    void theAdministratorInvitesAResidentAndGetsTheTokenOnce() {
         Building building = service.registerBuilding(BuildingFixtures.pendingBuilding());
-        codes.add("RUMI-7K2M9QXD");
 
-        ResidentInvitation invitation = service.inviteResident(building.getId());
+        IssuedInvitation issued = service.inviteResident(BuildingFixtures.ADMINISTRATOR_ID, building.getId(),
+                OccupancyType.OWNER);
 
-        assertThat(invitation.getId()).isNotNull();
+        ResidentInvitation invitation = issued.invitation();
+        assertThat(issued.token()).isEqualTo("token-1");
+        assertThat(invitation.getTokenHash()).isEqualTo(tokens.hash("token-1")).isNotEqualTo(issued.token());
         assertThat(invitation.getBuildingId()).isEqualTo(building.getId());
-        assertThat(invitation.getCode()).isEqualTo("RUMI-7K2M9QXD");
+        assertThat(invitation.getOccupancy()).isEqualTo(OccupancyType.OWNER);
+        assertThat(invitation.getInvitedBy()).isEqualTo(BuildingFixtures.ADMINISTRATOR_ID);
         assertThat(invitation.getStatus()).isEqualTo(InvitationStatus.PENDING);
-        assertThat(invitation.getCreatedAt()).isCloseTo(Instant.now(), within(5, ChronoUnit.SECONDS));
+        assertThat(invitation.getCreatedAt()).isEqualTo(NOW);
+        assertThat(invitation.getExpiresAt()).isEqualTo(NOW.plus(Duration.ofDays(7)));
         assertThat(invitationRepository.saved()).containsExactly(invitation);
+        assertThat(issued.toString()).doesNotContain(issued.token());
     }
 
     @Test
-    void generatesAnotherCodeWhenTheFirstOneIsAlreadyUsed() {
+    void theAdministratorOfAnotherBuildingCannotInvite() {
         Building building = service.registerBuilding(BuildingFixtures.pendingBuilding());
-        codes.addAll(List.of("RUMI-AAAAAAAA", "RUMI-AAAAAAAA", "RUMI-BBBBBBBB"));
-        service.inviteResident(building.getId());
 
-        ResidentInvitation second = service.inviteResident(building.getId());
-
-        assertThat(second.getCode()).isEqualTo("RUMI-BBBBBBBB");
+        assertThatThrownBy(() -> service.inviteResident(STRANGER_ID, building.getId(), OccupancyType.TENANT))
+                .isInstanceOf(NotBuildingAdministratorException.class)
+                .hasMessage("Only the administrator of building " + building.getId() + " can manage its invitations");
+        assertThat(invitationRepository.saved()).isEmpty();
     }
 
     @Test
     void failsToInviteAResidentToAnUnknownBuilding() {
-        assertThatThrownBy(() -> service.inviteResident(UUID.randomUUID()))
+        assertThatThrownBy(() -> service.inviteResident(BuildingFixtures.ADMINISTRATOR_ID, UUID.randomUUID(),
+                OccupancyType.OWNER))
                 .isInstanceOf(BuildingNotFoundException.class);
         assertThat(invitationRepository.saved()).isEmpty();
     }
 
     @Test
-    void listsOnlyTheInvitationsOfTheRequestedBuilding() {
+    void listsOnlyTheInvitationsOfTheRequestedBuildingToItsAdministrator() {
         Building building = service.registerBuilding(BuildingFixtures.pendingBuilding());
         Building other = service.registerBuilding(BuildingFixtures.pendingBuilding());
-        codes.addAll(List.of("RUMI-AAAAAAAA", "RUMI-BBBBBBBB"));
-        ResidentInvitation invitation = service.inviteResident(building.getId());
-        service.inviteResident(other.getId());
+        ResidentInvitation invitation = service.inviteResident(
+                BuildingFixtures.ADMINISTRATOR_ID, building.getId(), OccupancyType.OWNER).invitation();
+        service.inviteResident(BuildingFixtures.ADMINISTRATOR_ID, other.getId(), OccupancyType.TENANT);
 
-        assertThat(service.listInvitations(building.getId())).containsExactly(invitation);
+        assertThat(service.listInvitations(BuildingFixtures.ADMINISTRATOR_ID, building.getId()))
+                .containsExactly(invitation);
+    }
+
+    @Test
+    void theAdministratorOfAnotherBuildingCannotListItsInvitations() {
+        Building building = service.registerBuilding(BuildingFixtures.pendingBuilding());
+
+        assertThatThrownBy(() -> service.listInvitations(STRANGER_ID, building.getId()))
+                .isInstanceOf(NotBuildingAdministratorException.class);
     }
 
     @Test
     void failsToListTheInvitationsOfAnUnknownBuilding() {
-        assertThatThrownBy(() -> service.listInvitations(UUID.randomUUID()))
+        assertThatThrownBy(() -> service.listInvitations(BuildingFixtures.ADMINISTRATOR_ID, UUID.randomUUID()))
                 .isInstanceOf(BuildingNotFoundException.class);
     }
 }
