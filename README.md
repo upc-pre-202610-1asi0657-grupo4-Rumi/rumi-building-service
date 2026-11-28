@@ -12,8 +12,8 @@ Building Management service of **Rumi**, the structural monitoring platform by K
 
 ## Purpose
 
-Owns the buildings registered in Rumi, the IoT sensors installed in their zones and the
-invitation codes that let residents join a building.
+Owns the buildings registered in Rumi, the IoT sensors installed in their zones, the invitations of each
+building's administrator and the residents who accepted them.
 
 ## Origin
 
@@ -35,15 +35,15 @@ The state of the monolith before the decomposition is the tag
 | PATCH | `/api/v1/sensors/{sensorId}/status` | Update the status of a sensor | US08 | implemented |
 | POST | `/api/v1/invitations` | Invite a resident to a building | US06 | implemented |
 | GET | `/api/v1/invitations?buildingId=` | List the invitations of a building | US06 | implemented |
+| POST | `/api/v1/invitations/accept` | A resident accepts an invitation with its token | US06 | implemented |
 
-Implemented functional endpoints: 8 of the 8 planned for this service.
+Implemented functional endpoints: 9.
 
 Rules:
 
 - A building is created as `PENDING_SENSORS`. It becomes `ACTIVE` when its first sensor becomes `ACTIVE`.
 - A sensor is created as `PENDING`. `PATCH /api/v1/sensors/{sensorId}/status` accepts `PENDING`, `ACTIVE`
   or `INACTIVE`; it activates sensors by hand until readings arrive by messaging.
-- An invitation is created as `PENDING` with a unique random code such as `RUMI-7K2M9QXD`.
 - The administrator of a new building is the signed-in user: `POST /api/v1/buildings` takes it from the
   `X-User-Id` header that the API gateway sets from the token, never from the body (an `administratorUserId`
   sent in the body is ignored). Without a valid `X-User-Id` the answer is `401`; with an `X-Role` other than
@@ -54,7 +54,64 @@ Rules:
 
 Errors are RFC 7807 problem details (`application/problem+json`): `400` for invalid input
 (with an `errors` object, one message per invalid field), `401` without a signed-in user, `403` when the
-user is not an administrator and `404` for an unknown building or sensor.
+user does not have the role or the building, `404` for an unknown building, sensor or invitation, `409` and
+`410` for invitations (see below).
+
+## Invitations (US06)
+
+1. **The administrator invites.** `POST /api/v1/invitations` with `{"buildingId", "occupancy": "OWNER" | "TENANT"}`.
+   Only the administrator of that building can invite (`X-User-Id`; another administrator gets `403`, a
+   resident `403`). The answer carries `token` and `invitationUrl` (`<INVITATION_BASE_URL>#token=<token>`),
+   **only this once**: the token is 32 random bytes and only its SHA-256 is stored. The administrator shares
+   the link, for example by WhatsApp or as a QR code. The token is in the URL fragment, so browsers do not send
+   it to any server or access log.
+2. **The invitation lasts 7 days** (`INVITATION_TTL`). After that it reads as `EXPIRED`.
+3. **The resident accepts.** A `RESIDENT` (created with `POST /api/v1/authentication/resident-sign-up` in
+   rumi-iam-service) calls `POST /api/v1/invitations/accept` with `{"token"}`. In one transaction the
+   invitation becomes `USED`, the resident joins the building (`building_residents`) and
+   `ResidentJoinedBuilding` goes to the outbox.
+4. **IAM links the resident**, and the frontend gets a token with the building from
+   `POST /api/v1/users/me/token`, retrying briefly.
+
+| Accept | Answer |
+|---|---|
+| Valid token, first time | `200` `{buildingId, occupancy, joinedAt}` |
+| Same resident, same token again | `200`, same membership, no new event |
+| Token used by another user | `409` `The invitation has already been used` |
+| The resident already belongs to the building | `409`; the invitation stays unused |
+| Token expired | `410` `The invitation has expired` |
+| Unknown token | `404` `Invitation not found` |
+| User is not a `RESIDENT`, or no user | `403` / `401` |
+
+Two acceptances of the same token at the same time are serialized by a row lock: one membership, one event.
+The list of invitations (`GET`) is only for the building's administrator and never shows tokens. Tokens never
+reach the logs. Pending: revoking an invitation, removing a resident (`ResidentLeftBuilding`) and sending the
+invitation by email.
+
+### Databases created before this change
+
+The old `resident_invitations` kept readable codes. They cannot be accepted and must not be kept, so the
+migration deletes them and drops the column (`docker compose down -v` also recreates the database):
+
+```sql
+DELETE FROM resident_invitations;
+ALTER TABLE resident_invitations DROP COLUMN code;
+ALTER TABLE resident_invitations
+    ADD COLUMN occupancy  varchar(10) NOT NULL CHECK (occupancy IN ('OWNER', 'TENANT')),
+    ADD COLUMN token_hash varchar(64) NOT NULL UNIQUE,
+    ADD COLUMN invited_by uuid        NOT NULL,
+    ADD COLUMN expires_at timestamp   NOT NULL,
+    ADD COLUMN used_at    timestamp,
+    ADD COLUMN used_by    uuid;
+CREATE TABLE building_residents (
+    building_id   uuid        NOT NULL REFERENCES buildings (id),
+    user_id       uuid        NOT NULL,
+    occupancy     varchar(10) NOT NULL CHECK (occupancy IN ('OWNER', 'TENANT')),
+    invitation_id uuid        NOT NULL REFERENCES resident_invitations (id),
+    joined_at     timestamp   NOT NULL,
+    PRIMARY KEY (building_id, user_id)
+);
+```
 
 ## Events
 
@@ -65,7 +122,7 @@ so it is never lost when RabbitMQ is down, and a relay publishes it afterwards.
 | Event | Exchange (topic, durable) | Routing key | Status |
 |---|---|---|---|
 | `BuildingRegistered` | `rumi.building-management.events` | `building-management.building.registered` | published |
-| `ResidentJoinedBuilding` | `rumi.building-management.events` | `building-management.resident.joined` | contract only: needs the invitation acceptance flow, pending |
+| `ResidentJoinedBuilding` | `rumi.building-management.events` | `building-management.resident.joined` | published |
 
 `BuildingRegistered` (JSON, `content-type: application/json`, AMQP `messageId` = `eventId`):
 
@@ -78,7 +135,18 @@ so it is never lost when RabbitMQ is down, and a relay publishes it afterwards.
 }
 ```
 
-`ResidentJoinedBuilding` (planned): `{"eventId", "buildingId", "residentId", "invitationId", "occurredAt"}`.
+`ResidentJoinedBuilding`:
+
+```json
+{
+  "eventId": "5d2e8a1c-7b3f-4c6d-9e0a-1b2c3d4e5f60",
+  "buildingId": "7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d",
+  "residentId": "d4e5f6a7-b8c9-4d0e-9f1a-2b3c4d5e6f70",
+  "invitationId": "b7e6d5c4-3a2b-4c1d-9e8f-7a6b5c4d3e2f",
+  "occupancy": "OWNER",
+  "occurredAt": "2026-11-29T10:00:00Z"
+}
+```
 
 How the relay works:
 
@@ -172,6 +240,8 @@ Requirements: JDK 21, PostgreSQL and RabbitMQ. Create the database and its table
 | `OUTBOX_RELAY_ENABLED` | `true` (`false`: events stay in the outbox) |
 | `OUTBOX_RELAY_INTERVAL` | `PT2S` |
 | `OUTBOX_RETENTION` | `P7D` |
+| `INVITATION_TTL` | `P7D`: how long an invitation can be accepted |
+| `INVITATION_BASE_URL` | `http://localhost:4200/invitacion`: page of the frontend that opens `#token=` links |
 
 ## Test
 
@@ -189,13 +259,13 @@ Testcontainers, so Docker must be running; they do not use the PostgreSQL or Rab
 com.rumi.buildingmanagement
 ├── application                  use cases
 ├── domain
-│   ├── event                    BuildingRegistered and the BuildingEventOutbox port
-│   ├── model                    Building, BuildingProfile, Sensor, ResidentInvitation and their enums
+│   ├── event                    BuildingRegistered, ResidentJoinedBuilding and the BuildingEventOutbox port
+│   ├── model                    Building, BuildingProfile, Sensor, ResidentInvitation, BuildingResident, enums
 │   ├── repository               repository ports
-│   └── service                  InvitationCodeGenerator port
+│   └── service                  InvitationTokenGenerator port
 └── infrastructure
     ├── config                   clock
-    ├── invitation               random invitation code generator
+    ├── invitation               SecureRandom tokens and their SHA-256
     ├── messaging
     │   ├── outbox               outbox_events, relay, cleanup, logging publisher of the dev profile
     │   └── rabbitmq             exchange and publisher with confirms
