@@ -1,5 +1,6 @@
 package com.rumi.buildingmanagement.application;
 
+import com.rumi.buildingmanagement.domain.event.InvitationCreated;
 import com.rumi.buildingmanagement.domain.event.BuildingEventOutbox;
 import com.rumi.buildingmanagement.domain.event.BuildingRegistered;
 import com.rumi.buildingmanagement.domain.event.ResidentJoinedBuilding;
@@ -136,9 +137,10 @@ public class BuildingApplicationService {
     public IssuedInvitation inviteResident(UUID administratorId, UUID buildingId, OccupancyType occupancy) {
         Building building = administeredBuilding(administratorId, buildingId);
         GeneratedInvitationToken token = invitationTokenGenerator.generate();
-        ResidentInvitation invitation = building.generateInvitation(
-                occupancy, token.hash(), clock.instant(), invitationPolicy.timeToLive());
-        return new IssuedInvitation(invitationRepository.save(invitation), token.token());
+        ResidentInvitation invitation = invitationRepository.save(building.generateInvitation(
+                occupancy, token.hash(), clock.instant(), invitationPolicy.timeToLive()));
+        eventOutbox.add(InvitationCreated.of(invitation, UUID.randomUUID()));
+        return new IssuedInvitation(invitation, token.token());
     }
 
     /**

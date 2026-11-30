@@ -50,6 +50,7 @@ class BuildingApplicationServiceTest {
             assertThat(event.eventId()).isNotNull();
             assertThat(event.buildingId()).isEqualTo(building.getId());
             assertThat(event.administratorId()).isEqualTo(BuildingFixtures.ADMINISTRATOR_ID);
+            assertThat(event.name()).isEqualTo("Torre Miraflores");
             assertThat(event.occurredAt()).isEqualTo(NOW);
         });
     }
@@ -207,6 +208,15 @@ class BuildingApplicationServiceTest {
         assertThat(invitation.getExpiresAt()).isEqualTo(NOW.plus(Duration.ofDays(7)));
         assertThat(invitationRepository.saved()).containsExactly(invitation);
         assertThat(issued.toString()).doesNotContain(issued.token());
+        assertThat(outbox.invitationCreated).singleElement().satisfies(event -> {
+            assertThat(event.invitationId()).isEqualTo(invitation.getId());
+            assertThat(event.buildingId()).isEqualTo(building.getId());
+            assertThat(event.invitedBy()).isEqualTo(BuildingFixtures.ADMINISTRATOR_ID);
+            assertThat(event.occupancy()).isEqualTo("OWNER");
+            assertThat(event.expiresAt()).isEqualTo(NOW.plus(Duration.ofDays(7)));
+            assertThat(event.occurredAt()).isEqualTo(NOW);
+            assertThat(event.toString()).doesNotContain(issued.token()).doesNotContain(invitation.getTokenHash());
+        });
     }
 
     @Test
@@ -217,6 +227,7 @@ class BuildingApplicationServiceTest {
                 .isInstanceOf(NotBuildingAdministratorException.class)
                 .hasMessage("Only the administrator of building " + building.getId() + " can manage its invitations");
         assertThat(invitationRepository.saved()).isEmpty();
+        assertThat(outbox.invitationCreated).isEmpty();
     }
 
     @Test

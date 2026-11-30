@@ -1,5 +1,6 @@
 package com.rumi.buildingmanagement.infrastructure.messaging.outbox;
 
+import com.rumi.buildingmanagement.domain.event.InvitationCreated;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rumi.buildingmanagement.domain.event.BuildingEventOutbox;
@@ -37,6 +38,13 @@ public class JpaBuildingEventOutbox implements BuildingEventOutbox {
         repository.save(new OutboxEventJpaEntity(
                 event.eventId(), event.buildingId(), ResidentJoinedBuilding.EVENT_TYPE, toJson(event),
                 event.occurredAt()));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void add(InvitationCreated event) {
+        repository.save(new OutboxEventJpaEntity(
+                event.eventId(), event.buildingId(), InvitationCreated.EVENT_TYPE, toJson(event), event.occurredAt()));
     }
 
     private String toJson(Object event) {

@@ -9,4 +9,6 @@ public interface BuildingEventOutbox {
     void add(BuildingRegistered event);
 
     void add(ResidentJoinedBuilding event);
+
+    void add(InvitationCreated event);
 }
