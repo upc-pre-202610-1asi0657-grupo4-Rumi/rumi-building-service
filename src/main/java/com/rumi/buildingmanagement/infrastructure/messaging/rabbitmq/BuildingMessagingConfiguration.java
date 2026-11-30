@@ -4,6 +4,7 @@ import com.rumi.buildingmanagement.domain.event.InvitationCreated;
 import com.rumi.buildingmanagement.domain.event.BuildingRegistered;
 import com.rumi.buildingmanagement.domain.event.ResidentJoinedBuilding;
 import org.springframework.amqp.core.TopicExchange;
+import org.springframework.boot.autoconfigure.amqp.RabbitTemplateCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -35,5 +36,15 @@ public class BuildingMessagingConfiguration {
             return INVITATION_CREATED_ROUTING_KEY;
         }
         throw new IllegalArgumentException("No routing key for event type " + eventType);
+    }
+
+    /**
+     * The outbox relay publishes on its own connection: while the broker is down, the listeners retrying to connect
+     * never hold it up, so a failed attempt is recorded and backed off at once (and a publisher never blocks the
+     * consumers).
+     */
+    @Bean
+    public RabbitTemplateCustomizer publisherConnection() {
+        return template -> template.setUsePublisherConnection(true);
     }
 }
