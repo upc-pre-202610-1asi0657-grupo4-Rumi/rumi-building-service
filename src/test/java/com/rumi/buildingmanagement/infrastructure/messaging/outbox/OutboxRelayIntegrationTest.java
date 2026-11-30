@@ -40,6 +40,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * switched off; RabbitOutboxPublisherTest covers the real RabbitMQ publisher.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, properties = {
+        "spring.rabbitmq.listener.simple.auto-startup=false",
         "spring.sql.init.mode=always",
         "spring.sql.init.schema-locations=file:docs/schema.sql",
         "spring.jpa.hibernate.ddl-auto=validate",

@@ -34,6 +34,16 @@ spring:
     publisher-returns: true
     template:
       mandatory: true
+    listener:
+      simple:
+        # Projections of IAM users and Billing subscriptions (T10b): a failing message is retried a few times; after
+        # that, or at once for a message that cannot be applied, it goes to the dead letter queue.
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 1s
+          multiplier: 2
 
 rumi:
   invitations:

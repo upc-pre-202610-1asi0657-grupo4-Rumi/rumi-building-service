@@ -34,6 +34,7 @@ public class BuildingIntegrationTestConfiguration {
         // No broker here: events stay in the outbox, where the scenarios check them.
         registry.add("rumi.messaging.enabled", () -> "false");
         registry.add("rumi.outbox.relay.enabled", () -> "false");
+        registry.add("spring.rabbitmq.listener.simple.auto-startup", () -> "false");
     }
 
     @LocalServerPort

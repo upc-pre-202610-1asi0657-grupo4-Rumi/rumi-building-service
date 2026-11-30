@@ -33,6 +33,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * the row lock on the invitation lets one of them in and the other one gets a conflict.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, properties = {
+        "spring.rabbitmq.listener.simple.auto-startup=false",
         "spring.sql.init.mode=always",
         "spring.sql.init.schema-locations=file:docs/schema.sql",
         "spring.jpa.hibernate.ddl-auto=validate",
