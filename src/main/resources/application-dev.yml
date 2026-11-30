@@ -8,6 +8,11 @@ spring:
   jpa:
     hibernate:
       ddl-auto: create-drop
+  rabbitmq:
+    listener:
+      simple:
+        # No RabbitMQ in dev.
+        auto-startup: false
 
 rumi:
   messaging:

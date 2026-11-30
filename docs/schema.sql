@@ -69,3 +69,31 @@ CREATE INDEX outbox_events_pending_idx ON outbox_events (next_attempt_at)
     WHERE published_at IS NULL AND failed_at IS NULL;
 CREATE INDEX outbox_events_published_at_idx ON outbox_events (published_at)
     WHERE published_at IS NOT NULL;
+
+-- Events of other services already applied, by eventId (delivered at least once). T10b.
+CREATE TABLE processed_events (
+    event_id     uuid         PRIMARY KEY,
+    event_type   varchar(100) NOT NULL,
+    processed_at timestamp    NOT NULL
+);
+
+-- Local copy of the name and account status of the users of IAM (T10b), fed by UserProfileChanged, for the platform
+-- list of buildings (administrator). Only the name: no email, phone or password. updated_at is when the event occurred.
+CREATE TABLE user_directory (
+    user_id    uuid         PRIMARY KEY,
+    full_name  varchar(150) NOT NULL,
+    status     varchar(20)  NOT NULL,
+    updated_at timestamp    NOT NULL
+);
+
+-- Local copy of the latest subscription of each building in Billing (T10b), fed by SubscriptionChanged. "Active" is
+-- computed at read time (status ACTIVE and expires_at in the future): Billing does not store the expiry at once.
+CREATE TABLE building_subscriptions (
+    building_id     uuid        PRIMARY KEY,
+    subscription_id uuid        NOT NULL,
+    plan_code       varchar(20) NOT NULL,
+    status          varchar(20) NOT NULL,
+    starts_at       timestamp,
+    expires_at      timestamp,
+    updated_at      timestamp   NOT NULL
+);

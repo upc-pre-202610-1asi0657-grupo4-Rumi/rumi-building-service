@@ -28,12 +28,25 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USERNAME:guest}
     password: ${RABBITMQ_PASSWORD:guest}
+    # Explicit timeout: a broker that is down fails a connection attempt in 3 s instead of the 60 s of Spring, so
+    # the outbox relay (or the publisher) backs off at once and nothing waits for it.
+    connection-timeout: 3s
     # The outbox relay waits for the broker to confirm each event; an event that no queue receives
     # comes back (mandatory) and stays in the outbox until a consumer has bound its queue.
     publisher-confirm-type: correlated
     publisher-returns: true
     template:
       mandatory: true
+    listener:
+      simple:
+        # Projections of IAM users and Billing subscriptions (T10b): a failing message is retried a few times; after
+        # that, or at once for a message that cannot be applied, it goes to the dead letter queue.
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 1s
+          multiplier: 2
 
 rumi:
   invitations:

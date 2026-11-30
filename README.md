@@ -115,6 +115,9 @@ invitation by email.
 
 ### Databases created before this change
 
+T10b: apply the `CREATE TABLE` of `processed_events`, `user_directory` and `building_subscriptions` from
+[`docs/schema.sql`](docs/schema.sql), then the backfill of "Events".
+
 The old `resident_invitations` kept readable codes. They cannot be accepted and must not be kept, so the
 migration deletes them and drops the column (`docker compose down -v` also recreates the database):
 
@@ -148,6 +151,9 @@ so it is never lost when RabbitMQ is down, and a relay publishes it afterwards.
 |---|---|---|---|
 | `BuildingRegistered` | `rumi.building-management.events` | `building-management.building.registered` | published |
 | `ResidentJoinedBuilding` | `rumi.building-management.events` | `building-management.resident.joined` | published |
+| `InvitationCreated` | `rumi.building-management.events` | `building-management.invitation.created` | published (T10b) |
+| `UserProfileChanged` | `rumi.iam.events` | `iam.user-profile.changed`, queue `rumi.building-management.user-profile-changed` (+ `.dlq`) | consumed (T10b) |
+| `SubscriptionChanged` | `rumi.billing.events` | `billing.subscription.changed`, queue `rumi.building-management.subscription-changed` (+ `.dlq`) | consumed (T10b) |
 
 `BuildingRegistered` (JSON, `content-type: application/json`, AMQP `messageId` = `eventId`):
 
@@ -156,7 +162,25 @@ so it is never lost when RabbitMQ is down, and a relay publishes it afterwards.
   "eventId": "3b1f0c7e-9d2a-4e5b-8c6d-1a2b3c4d5e6f",
   "buildingId": "7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d",
   "administratorId": "c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f",
+  "name": "Torre Miraflores",
   "occurredAt": "2026-11-28T06:02:00Z"
+}
+```
+
+`name` was added in T10b (additive: IAM ignores it, Billing keeps it in its directory of buildings).
+
+`InvitationCreated` (T10b; IAM writes it in the audit timeline of the administrator). Neither the token nor its hash
+travel:
+
+```json
+{
+  "eventId": "8a1b2c3d-4e5f-4a6b-9c7d-0e1f2a3b4c5d",
+  "invitationId": "b7e6d5c4-3a2b-4c1d-9e8f-7a6b5c4d3e2f",
+  "buildingId": "7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d",
+  "invitedBy": "c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f",
+  "occupancy": "OWNER",
+  "expiresAt": "2026-12-06T10:00:00Z",
+  "occurredAt": "2026-11-29T10:00:00Z"
 }
 ```
 
@@ -186,6 +210,37 @@ How the relay works:
   `processed_events`).
 - Events published more than `OUTBOX_RETENTION` (7 days) ago are deleted every day at 03:00. Failed events
   are kept for inspection.
+
+### Projections for the platform (T10b)
+
+The platform list of buildings (T10d) shows the administrator and the plan of each building without calling IAM or
+Billing. Building keeps two local copies, fed by events:
+
+| Table | Source | Content |
+|---|---|---|
+| `user_directory` | IAM `UserProfileChanged` | `full_name` and account `status` of each user. No email, phone or password |
+| `building_subscriptions` | Billing `SubscriptionChanged` | Latest subscription of each building: plan, status, `starts_at`, `expires_at` |
+
+- Idempotent by `eventId` (`processed_events`); an event older (`occurredAt`) than the stored row is discarded, since
+  events of different publishers may arrive out of order.
+- "Active" is computed at read time (`status = ACTIVE` and `expires_at` in the future): Billing does not store an
+  active subscription as expired when it ends.
+- A message without the required fields, or malformed, goes to the dead letter queue (retried 3 times first for any
+  other failure, for example the database briefly down).
+
+### Backfill (databases created before T10b)
+
+Buildings registered before T10b are not in the directory of Billing. Building can publish them again through the
+outbox (IAM ignores a link that already exists, so it changes nothing there):
+
+```sql
+INSERT INTO outbox_events (id, event_id, aggregate_id, event_type, payload, occurred_at, next_attempt_at)
+SELECT gen_random_uuid(), e.event_id, b.id, 'BuildingRegistered',
+       jsonb_build_object('eventId', e.event_id, 'buildingId', b.id, 'administratorId', b.administrator_user_id,
+                          'name', b.name, 'occurredAt', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')),
+       now() AT TIME ZONE 'UTC', now() AT TIME ZONE 'UTC'
+FROM buildings b CROSS JOIN LATERAL (SELECT gen_random_uuid() AS event_id) e;
+```
 
 ```json
 {
