@@ -72,6 +72,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, exception.getMessage());
     }
 
+    @ExceptionHandler(BuildingAccessDeniedException.class)
+    public ProblemDetail handleBuildingAccessDenied(BuildingAccessDeniedException exception) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, exception.getMessage());
+    }
+
     @ExceptionHandler(NotAdministratorException.class)
     public ProblemDetail handleNotAdministrator(NotAdministratorException exception) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, exception.getMessage());

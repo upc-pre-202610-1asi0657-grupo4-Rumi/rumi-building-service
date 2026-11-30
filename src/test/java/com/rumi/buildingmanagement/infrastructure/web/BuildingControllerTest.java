@@ -27,7 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(BuildingController.class)
-@Import(BuildingDtoMapper.class)
+@Import({BuildingDtoMapper.class, AdministratorOfTheTestBuilding.class})
 class BuildingControllerTest {
 
     @Autowired
@@ -82,6 +82,8 @@ class BuildingControllerTest {
     @Test
     void rejectsARegistrationWithoutUserWithUnauthorized() throws Exception {
         mockMvc.perform(post("/api/v1/buildings")
+                        // Blank, so the default header of the test administrator does not apply.
+                        .header("X-User-Id", "")
                         .header("X-Role", "ADMINISTRATOR")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(BuildingFixtures.BUILDING_JSON))
@@ -157,7 +159,7 @@ class BuildingControllerTest {
 
     @Test
     void listsTheRegisteredBuildings() throws Exception {
-        Building building = BuildingFixtures.pendingBuilding();
+        Building building = testBuilding();
         when(buildingService.listBuildings(null)).thenReturn(List.of(building));
 
         mockMvc.perform(get("/api/v1/buildings"))
@@ -189,7 +191,7 @@ class BuildingControllerTest {
 
     @Test
     void returnsABuildingByItsId() throws Exception {
-        Building building = BuildingFixtures.pendingBuilding();
+        Building building = testBuilding();
         when(buildingService.getBuilding(building.getId())).thenReturn(building);
 
         mockMvc.perform(get("/api/v1/buildings/{buildingId}", building.getId()))
@@ -200,7 +202,8 @@ class BuildingControllerTest {
 
     @Test
     void returnsNotFoundForAnUnknownBuilding() throws Exception {
-        UUID buildingId = UUID.randomUUID();
+        // In the token (a building registered a moment ago) but not in the database.
+        UUID buildingId = AdministratorOfTheTestBuilding.BUILDING_ID;
         when(buildingService.getBuilding(buildingId)).thenThrow(new BuildingNotFoundException(buildingId));
 
         mockMvc.perform(get("/api/v1/buildings/{buildingId}", buildingId))
@@ -218,5 +221,10 @@ class BuildingControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.detail").value("Failed to convert 'buildingId' with value: 'not-a-uuid'"));
+    }
+
+    private static Building testBuilding() {
+        return Building.register(AdministratorOfTheTestBuilding.BUILDING_ID, BuildingFixtures.profile(),
+                BuildingFixtures.ADMINISTRATOR_ID);
     }
 }

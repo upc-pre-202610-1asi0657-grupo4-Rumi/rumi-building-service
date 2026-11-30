@@ -138,13 +138,17 @@ public class BuildingController {
     )
     @GetMapping
     public List<BuildingResponseDto> listBuildings(
+            @Parameter(hidden = true) @CurrentGatewayUser GatewayUser user,
             @Parameter(
-                    description = "Returns only the buildings registered by this administrator user",
+                    description = "Returns only the buildings registered by this administrator user, among the "
+                            + "buildings of the token",
                     example = "c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f"
             )
             @RequestParam(required = false) UUID administratorUserId
     ) {
+        user.requireBuildingRole();
         return buildingService.listBuildings(administratorUserId).stream()
+                .filter(building -> user.isMemberOf(building.getId()))
                 .map(mapper::toResponse)
                 .toList();
     }
@@ -188,10 +192,12 @@ public class BuildingController {
     )
     @GetMapping("/{buildingId}")
     public BuildingResponseDto getBuilding(
+            @Parameter(hidden = true) @CurrentGatewayUser GatewayUser user,
             @Parameter(description = "Identifier of the building",
                     example = "7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d")
             @PathVariable UUID buildingId
     ) {
+        user.requireMemberOf(buildingId);
         return mapper.toResponse(buildingService.getBuilding(buildingId));
     }
 }

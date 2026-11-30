@@ -99,6 +99,10 @@ public class BuildingApplicationService {
         return sensorRepository.findByBuildingId(building.getId());
     }
 
+    public Optional<Sensor> findSensor(UUID sensorId) {
+        return sensorRepository.findById(sensorId);
+    }
+
     /**
      * Changes the status of a sensor. The first sensor that becomes active activates its building.
      */
