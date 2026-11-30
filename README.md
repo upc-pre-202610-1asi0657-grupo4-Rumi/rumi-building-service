@@ -28,7 +28,7 @@ The state of the monolith before the decomposition is the tag
 | Verb | Path | Description | User story | Status |
 |---|---|---|---|---|
 | POST | `/api/v1/buildings` | Register a building | US04 | implemented |
-| GET | `/api/v1/buildings` | List buildings (optional `administratorUserId` filter) | US04 | implemented |
+| GET | `/api/v1/buildings` | List the buildings of the token (optional `administratorUserId` filter among them) | US04 | implemented |
 | GET | `/api/v1/buildings/{buildingId}` | Get a building | US04 | implemented |
 | POST | `/api/v1/buildings/{buildingId}/sensors` | Register a sensor in a building | US08 | implemented |
 | GET | `/api/v1/buildings/{buildingId}/sensors` | List the sensors of a building | US08 | implemented |
@@ -51,6 +51,31 @@ Rules:
 - Registering a building publishes `BuildingRegistered` (see [Events](#events)). IAM then adds the building
   to the administrator, and the frontend gets a token with the new building from
   `POST /api/v1/users/me/token` (rumi-iam-service).
+
+### Access to a building (T11)
+
+The API gateway validates the JWT and sets `X-User-Id`, `X-Role` and `X-Building-Id` (the buildings of the token).
+The service checks them on every building and sensor route (defence in depth), with the same rules as the other
+services:
+
+| Case | Answer |
+|---|---|
+| No `X-User-Id`, or a malformed identity | `401` |
+| The building of the path is not in `X-Building-Id` | `403`, checked before reading the database: it does not tell whether the building exists |
+| A sensor (by its id) of a building that is not in the token | `404`, as if it did not exist |
+| A role other than `ADMINISTRATOR` or `RESIDENT` | `403` |
+| A `RESIDENT` registering a sensor or changing its status | `403` (the gateway already sends `403`) |
+
+| Route | ADMINISTRATOR of the building | RESIDENT of the building |
+|---|---|---|
+| `GET /api/v1/buildings` | only the buildings of its token | only the buildings of its token |
+| `GET /api/v1/buildings/{id}`, `GET …/sensors` | yes | yes |
+| `POST …/sensors`, `PATCH /api/v1/sensors/{id}/status` | yes | no |
+
+**Contract change (T11):** `GET /api/v1/buildings` used to list every building to any user. It now lists only the
+buildings of the token; `administratorUserId` still filters, among them. Right after registering a building or
+accepting an invitation, the frontend must reissue the token (`POST /api/v1/users/me/token`) before reading the
+building, or it gets `403`.
 
 Errors are RFC 7807 problem details (`application/problem+json`): `400` for invalid input
 (with an `errors` object, one message per invalid field), `401` without a signed-in user, `403` when the
@@ -209,9 +234,11 @@ It loads sample data with fixed identifiers, shared with the sample data of the 
 | Sensor | `5d1c2f0e-8f4a-4a53-9a7e-0f3b1c9d7a11` | zone `FLOOR-3-NORTH`, `ACCELEROMETER`, `ACTIVE` |
 
 ```sh
-curl http://localhost:8081/api/v1/buildings/7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d
+# Called directly, without the gateway, send the identity headers yourself (the demo administrator):
+curl http://localhost:8081/api/v1/buildings/7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d \
+  -H "X-User-Id: c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f" -H "X-Role: ADMINISTRATOR" \
+  -H "X-Building-Id: 7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d"
 
-# Called directly, without the gateway, send the identity headers yourself:
 curl -X POST http://localhost:8081/api/v1/buildings \
   -H "Content-Type: application/json" \
   -H "X-User-Id: c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f" -H "X-Role: ADMINISTRATOR" \

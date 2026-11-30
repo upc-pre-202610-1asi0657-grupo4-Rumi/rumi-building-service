@@ -130,7 +130,7 @@ public class BuildingStepDefinitions {
     @When("I register an {string} sensor in zone {string}")
     public void registerSensor(String type, String zone) {
         response = post("/api/v1/buildings/" + buildingId + "/sensors",
-                "{\"zone\":\"" + zone + "\",\"type\":\"" + type + "\"}");
+                "{\"zone\":\"" + zone + "\",\"type\":\"" + type + "\"}", administratorHeaders());
     }
 
     @Then("the building response has status {int} and state {string}")
@@ -143,7 +143,8 @@ public class BuildingStepDefinitions {
 
     @Then("the registered building can be retrieved from the service")
     public void retrieveBuilding() {
-        response = context.http.getForEntity(context.url("/api/v1/buildings/" + buildingId), String.class);
+        response = context.http.exchange(context.url("/api/v1/buildings/" + buildingId), HttpMethod.GET,
+                new HttpEntity<>(administratorHeaders()), String.class);
         assertThat(response.getStatusCode().value()).isEqualTo(200);
     }
 
@@ -171,8 +172,8 @@ public class BuildingStepDefinitions {
 
     @Then("the sensor is listed for that building")
     public void sensorIsListed() throws Exception {
-        response = context.http.getForEntity(
-                context.url("/api/v1/buildings/" + buildingId + "/sensors"), String.class);
+        response = context.http.exchange(context.url("/api/v1/buildings/" + buildingId + "/sensors"),
+                HttpMethod.GET, new HttpEntity<>(administratorHeaders()), String.class);
         assertThat(response.getStatusCode().value()).isEqualTo(200);
         assertThat(objectMapper.readTree(response.getBody())).hasSize(1);
     }
@@ -184,10 +185,14 @@ public class BuildingStepDefinitions {
         return headers;
     }
 
+    /** The administrator, with its building in X-Building-Id as the gateway sends it after the token reissue. */
     private HttpHeaders administratorHeaders() {
         HttpHeaders headers = new HttpHeaders();
         headers.set("X-User-Id", administratorId.toString());
         headers.set("X-Role", "ADMINISTRATOR");
+        if (buildingId != null) {
+            headers.set("X-Building-Id", buildingId.toString());
+        }
         return headers;
     }
 
@@ -208,10 +213,6 @@ public class BuildingStepDefinitions {
                 throw new AssertionError("Could not read the created building id", exception);
             }
         }
-    }
-
-    private ResponseEntity<String> post(String path, String json) {
-        return post(path, json, new HttpHeaders());
     }
 
     private ResponseEntity<String> post(String path, String json, HttpHeaders headers) {

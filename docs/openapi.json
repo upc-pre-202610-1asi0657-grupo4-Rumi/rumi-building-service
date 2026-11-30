@@ -518,7 +518,7 @@
                     {
                         "name": "administratorUserId",
                         "in": "query",
-                        "description": "Returns only the buildings registered by this administrator user",
+                        "description": "Returns only the buildings registered by this administrator user, among the buildings of the token",
                         "required": false,
                         "schema": {
                             "type": "string",

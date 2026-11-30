@@ -17,6 +17,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import java.util.List;
 import java.util.UUID;
@@ -114,21 +115,30 @@ class BuildingManagementServiceApplicationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("PENDING_SENSORS"))
                 .andReturn().getResponse().getContentAsString(), "$.id");
-        String sensorId = JsonPath.read(mockMvc.perform(post("/api/v1/buildings/{buildingId}/sensors", buildingId)
+        // After registering, the frontend reissues the token: the gateway then sends the building in X-Building-Id.
+        String sensorId = JsonPath.read(mockMvc.perform(asAdministratorOf(buildingId,
+                                post("/api/v1/buildings/{buildingId}/sensors", buildingId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"zone\":\"ROOF-SOUTH\",\"type\":\"INCLINOMETER\"}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("PENDING"))
                 .andReturn().getResponse().getContentAsString(), "$.id");
 
-        mockMvc.perform(patch("/api/v1/sensors/{sensorId}/status", sensorId)
+        mockMvc.perform(asAdministratorOf(buildingId, patch("/api/v1/sensors/{sensorId}/status", sensorId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"status\":\"ACTIVE\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ACTIVE"));
 
-        mockMvc.perform(get("/api/v1/buildings/{buildingId}", buildingId))
+        mockMvc.perform(asAdministratorOf(buildingId, get("/api/v1/buildings/{buildingId}", buildingId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ACTIVE"));
+    }
+
+    private static MockHttpServletRequestBuilder asAdministratorOf(String buildingId,
+                                                                   MockHttpServletRequestBuilder request) {
+        return request.header("X-User-Id", BuildingFixtures.ADMINISTRATOR_ID.toString())
+                .header("X-Role", "ADMINISTRATOR")
+                .header("X-Building-Id", buildingId);
     }
 }
