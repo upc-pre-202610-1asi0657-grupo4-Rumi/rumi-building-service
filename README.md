@@ -30,6 +30,7 @@ The state of the monolith before the decomposition is the tag
 | POST | `/api/v1/buildings` | Register a building | US04 | implemented |
 | GET | `/api/v1/buildings` | List the buildings of the token (optional `administratorUserId` filter among them) | US04 | implemented |
 | GET | `/api/v1/buildings/{buildingId}` | Get a building | US04 | implemented |
+| GET | `/api/v1/buildings/{buildingId}/residents` | List resident ids, occupancy and join time (administrator of this building only) | US06 | implemented |
 | POST | `/api/v1/buildings/{buildingId}/sensors` | Register a sensor in a building | US08 | implemented |
 | GET | `/api/v1/buildings/{buildingId}/sensors` | List the sensors of a building | US08 | implemented |
 | PATCH | `/api/v1/sensors/{sensorId}/status` | Update the status of a sensor | US08 | implemented |
@@ -37,7 +38,7 @@ The state of the monolith before the decomposition is the tag
 | GET | `/api/v1/invitations?buildingId=` | List the invitations of a building | US06 | implemented |
 | POST | `/api/v1/invitations/accept` | A resident accepts an invitation with its token | US06 | implemented |
 
-Implemented functional endpoints: 9.
+Implemented functional endpoints: 10.
 
 Rules:
 
@@ -70,6 +71,7 @@ services:
 |---|---|---|
 | `GET /api/v1/buildings` | only the buildings of its token | only the buildings of its token |
 | `GET /api/v1/buildings/{id}`, `GET …/sensors` | yes | yes |
+| `GET /api/v1/buildings/{id}/residents` | yes, only if it administers the building | no |
 | `POST …/sensors`, `PATCH /api/v1/sensors/{id}/status` | yes | no |
 
 **Contract change (T11):** `GET /api/v1/buildings` used to list every building to any user. It now lists only the
