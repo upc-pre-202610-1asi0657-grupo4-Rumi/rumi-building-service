@@ -85,7 +85,7 @@ public class BuildingApplicationService {
     @Transactional
     public Building registerBuilding(Building building) {
         Building saved = buildingRepository.save(building);
-        eventOutbox.add(BuildingRegistered.of(saved, UUID.randomUUID(), clock.instant()));
+        eventOutbox.add(BuildingRegistered.of(saved, UUID.randomUUID(), Timestamps.now(clock)));
         return saved;
     }
 
@@ -138,7 +138,7 @@ public class BuildingApplicationService {
         Building building = administeredBuilding(administratorId, buildingId);
         GeneratedInvitationToken token = invitationTokenGenerator.generate();
         ResidentInvitation invitation = invitationRepository.save(building.generateInvitation(
-                occupancy, token.hash(), clock.instant(), invitationPolicy.timeToLive()));
+                occupancy, token.hash(), Timestamps.now(clock), invitationPolicy.timeToLive()));
         eventOutbox.add(InvitationCreated.of(invitation, UUID.randomUUID()));
         return new IssuedInvitation(invitation, token.token());
     }
@@ -171,7 +171,7 @@ public class BuildingApplicationService {
         if (membership.isPresent()) {
             throw new AlreadyResidentException(invitation.getBuildingId());
         }
-        invitation.accept(residentId, clock.instant());
+        invitation.accept(residentId, Timestamps.now(clock));
         invitationRepository.save(invitation);
         BuildingResident resident = residentRepository.save(BuildingResident.joinedWith(invitation));
         eventOutbox.add(ResidentJoinedBuilding.of(resident, UUID.randomUUID()));
