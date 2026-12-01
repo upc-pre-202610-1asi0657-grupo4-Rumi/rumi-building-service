@@ -56,6 +56,16 @@ class BuildingApplicationServiceTest {
     }
 
     @Test
+    void theStoredInstantsHaveNoFractionOfASecond() {
+        clock.set(Instant.parse("2026-11-28T06:00:00.122094500Z"));
+
+        service.registerBuilding(BuildingFixtures.pendingBuilding());
+
+        assertThat(outbox.buildingRegistered).singleElement()
+                .satisfies(event -> assertThat(event.occurredAt()).isEqualTo(NOW));
+    }
+
+    @Test
     void eachRegistrationGetsItsOwnEventId() {
         service.registerBuilding(BuildingFixtures.pendingBuilding());
         service.registerBuilding(BuildingFixtures.pendingBuilding());
