@@ -1,6 +1,7 @@
 package com.rumi.buildingmanagement.infrastructure.web;
 
 import com.rumi.buildingmanagement.application.BuildingApplicationService;
+import com.rumi.buildingmanagement.application.SensorNotFoundException;
 import com.rumi.buildingmanagement.domain.model.Sensor;
 import com.rumi.buildingmanagement.infrastructure.web.dto.SensorRequestDto;
 import com.rumi.buildingmanagement.infrastructure.web.dto.SensorResponseDto;
@@ -90,11 +91,13 @@ public class SensorController {
     @PostMapping("/buildings/{buildingId}/sensors")
     @ResponseStatus(HttpStatus.CREATED)
     public SensorResponseDto registerSensor(
+            @Parameter(hidden = true) @CurrentGatewayUser GatewayUser user,
             @Parameter(description = "Identifier of the building that receives the sensor",
                     example = "7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d")
             @PathVariable UUID buildingId,
             @Valid @RequestBody SensorRequestDto request
     ) {
+        user.requireAdministratorOf(buildingId);
         Sensor sensor = buildingService.registerSensor(buildingId, request.zone(), request.type());
         return mapper.toResponse(sensor);
     }
@@ -139,10 +142,12 @@ public class SensorController {
     )
     @GetMapping("/buildings/{buildingId}/sensors")
     public List<SensorResponseDto> listSensors(
+            @Parameter(hidden = true) @CurrentGatewayUser GatewayUser user,
             @Parameter(description = "Identifier of the building",
                     example = "7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d")
             @PathVariable UUID buildingId
     ) {
+        user.requireMemberOf(buildingId);
         return buildingService.listSensors(buildingId).stream()
                 .map(mapper::toResponse)
                 .toList();
@@ -203,11 +208,17 @@ public class SensorController {
     )
     @PatchMapping("/sensors/{sensorId}/status")
     public SensorResponseDto updateSensorStatus(
+            @Parameter(hidden = true) @CurrentGatewayUser GatewayUser user,
             @Parameter(description = "Identifier of the sensor",
                     example = "5d1c2f0e-8f4a-4a53-9a7e-0f3b1c9d7a11")
             @PathVariable UUID sensorId,
             @Valid @RequestBody SensorStatusRequestDto request
     ) {
+        // A sensor of another building answers 404, as if it did not exist.
+        Sensor sensor = buildingService.findSensor(sensorId)
+                .filter(found -> user.isMemberOf(found.getBuildingId()))
+                .orElseThrow(() -> new SensorNotFoundException(sensorId));
+        user.requireAdministratorOf(sensor.getBuildingId());
         return mapper.toResponse(buildingService.updateSensorStatus(sensorId, request.status()));
     }
 }

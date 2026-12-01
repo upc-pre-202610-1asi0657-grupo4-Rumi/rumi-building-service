@@ -46,7 +46,9 @@ public class BuildingController {
             description = "Registers a new building to be monitored (US04). "
                     + "The service generates the building id and sets the status to PENDING_SENSORS; "
                     + "the building becomes ACTIVE when its first sensor is activated. "
-                    + "The administrator is sent in the body until the IAM service exists."
+                    + "The administrator is the signed-in user (X-User-Id set by the gateway from the token). "
+                    + "IAM then adds the building to the administrator; call POST /api/v1/users/me/token to get "
+                    + "a token whose buildingIds include it."
     )
     @io.swagger.v3.oas.annotations.parameters.RequestBody(
             required = true,
@@ -78,10 +80,31 @@ public class BuildingController {
                     }
             )
     )
+    @ApiResponse(
+            responseCode = "401",
+            description = "X-User-Id is missing or is not a user id: the request did not go through the gateway",
+            content = @Content(
+                    mediaType = OpenApiExamples.PROBLEM_JSON,
+                    schema = @Schema(implementation = ProblemDetail.class),
+                    examples = @ExampleObject(name = "No user", value = OpenApiExamples.MISSING_USER_ID_ERROR)
+            )
+    )
+    @ApiResponse(
+            responseCode = "403",
+            description = "The signed-in user is not an ADMINISTRATOR",
+            content = @Content(
+                    mediaType = OpenApiExamples.PROBLEM_JSON,
+                    schema = @Schema(implementation = ProblemDetail.class),
+                    examples = @ExampleObject(name = "Resident", value = OpenApiExamples.NOT_ADMINISTRATOR_ERROR)
+            )
+    )
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public BuildingResponseDto registerBuilding(@Valid @RequestBody BuildingRequestDto request) {
-        Building building = mapper.toDomain(UUID.randomUUID(), request);
+    public BuildingResponseDto registerBuilding(
+            @Valid @RequestBody BuildingRequestDto request,
+            @Parameter(hidden = true) @CurrentAdministratorId UUID administratorUserId
+    ) {
+        Building building = mapper.toDomain(UUID.randomUUID(), request, administratorUserId);
         Building savedBuilding = buildingService.registerBuilding(building);
         return mapper.toResponse(savedBuilding);
     }
@@ -115,13 +138,17 @@ public class BuildingController {
     )
     @GetMapping
     public List<BuildingResponseDto> listBuildings(
+            @Parameter(hidden = true) @CurrentGatewayUser GatewayUser user,
             @Parameter(
-                    description = "Returns only the buildings registered by this administrator user",
+                    description = "Returns only the buildings registered by this administrator user, among the "
+                            + "buildings of the token",
                     example = "c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f"
             )
             @RequestParam(required = false) UUID administratorUserId
     ) {
+        user.requireBuildingRole();
         return buildingService.listBuildings(administratorUserId).stream()
+                .filter(building -> user.isMemberOf(building.getId()))
                 .map(mapper::toResponse)
                 .toList();
     }
@@ -165,10 +192,12 @@ public class BuildingController {
     )
     @GetMapping("/{buildingId}")
     public BuildingResponseDto getBuilding(
+            @Parameter(hidden = true) @CurrentGatewayUser GatewayUser user,
             @Parameter(description = "Identifier of the building",
                     example = "7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d")
             @PathVariable UUID buildingId
     ) {
+        user.requireMemberOf(buildingId);
         return mapper.toResponse(buildingService.getBuilding(buildingId));
     }
 }

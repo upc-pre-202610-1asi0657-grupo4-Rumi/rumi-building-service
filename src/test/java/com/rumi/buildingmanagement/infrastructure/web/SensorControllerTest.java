@@ -15,6 +15,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -27,7 +28,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(SensorController.class)
-@Import(SensorDtoMapper.class)
+@Import({SensorDtoMapper.class, AdministratorOfTheTestBuilding.class})
 class SensorControllerTest {
 
     private static final UUID BUILDING_ID = UUID.fromString("7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d");
@@ -126,6 +127,7 @@ class SensorControllerTest {
     void updatesTheStatusOfASensor() throws Exception {
         Sensor sensor = Sensor.register(SENSOR_ID, BUILDING_ID, "FLOOR-3-NORTH", SensorType.ACCELEROMETER);
         sensor.activate();
+        when(buildingService.findSensor(SENSOR_ID)).thenReturn(Optional.of(sensor));
         when(buildingService.updateSensorStatus(SENSOR_ID, SensorStatus.ACTIVE)).thenReturn(sensor);
 
         mockMvc.perform(patch("/api/v1/sensors/{sensorId}/status", SENSOR_ID)
@@ -160,8 +162,7 @@ class SensorControllerTest {
 
     @Test
     void returnsNotFoundForAnUnknownSensor() throws Exception {
-        when(buildingService.updateSensorStatus(SENSOR_ID, SensorStatus.ACTIVE))
-                .thenThrow(new SensorNotFoundException(SENSOR_ID));
+        when(buildingService.findSensor(SENSOR_ID)).thenReturn(Optional.empty());
 
         mockMvc.perform(patch("/api/v1/sensors/{sensorId}/status", SENSOR_ID)
                         .contentType(MediaType.APPLICATION_JSON)

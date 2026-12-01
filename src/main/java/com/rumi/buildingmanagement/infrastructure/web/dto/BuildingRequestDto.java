@@ -7,8 +7,6 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
-import java.util.UUID;
-
 @Schema(name = "BuildingRequest", description = "Data required to register a building")
 public record BuildingRequestDto(
         @Schema(description = "Name of the building", example = "Torre Miraflores", maxLength = 100,
@@ -36,10 +34,6 @@ public record BuildingRequestDto(
                 requiredMode = Schema.RequiredMode.REQUIRED)
         @NotNull
         @Min(1)
-        Integer units,
-        @Schema(description = "Identifier of the administrator user who registers the building",
-                example = "c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f", requiredMode = Schema.RequiredMode.REQUIRED)
-        @NotNull
-        UUID administratorUserId
+        Integer units
 ) {
 }
