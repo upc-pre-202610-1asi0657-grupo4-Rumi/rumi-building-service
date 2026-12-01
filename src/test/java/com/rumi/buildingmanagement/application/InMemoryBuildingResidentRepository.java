@@ -20,6 +20,15 @@ final class InMemoryBuildingResidentRepository implements BuildingResidentReposi
     }
 
     @Override
+    public List<BuildingResident> findByBuildingId(UUID buildingId) {
+        return residents.stream()
+                .filter(resident -> resident.buildingId().equals(buildingId))
+                .sorted(java.util.Comparator.comparing(BuildingResident::joinedAt)
+                        .thenComparing(BuildingResident::userId))
+                .toList();
+    }
+
+    @Override
     public BuildingResident save(BuildingResident resident) {
         if (find(resident.buildingId(), resident.userId()).isPresent()) {
             throw new IllegalStateException("Duplicate membership");

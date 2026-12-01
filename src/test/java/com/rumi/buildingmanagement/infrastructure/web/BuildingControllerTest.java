@@ -4,6 +4,8 @@ import com.rumi.buildingmanagement.BuildingFixtures;
 import com.rumi.buildingmanagement.application.BuildingApplicationService;
 import com.rumi.buildingmanagement.application.BuildingNotFoundException;
 import com.rumi.buildingmanagement.domain.model.Building;
+import com.rumi.buildingmanagement.domain.model.BuildingResident;
+import com.rumi.buildingmanagement.domain.model.OccupancyType;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -198,6 +200,22 @@ class BuildingControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(building.getId().toString()))
                 .andExpect(jsonPath("$.address").value("Av. Larco 1234, Miraflores"));
+    }
+
+    @Test
+    void listsTheResidentsOfABuildingForItsAdministrator() throws Exception {
+        UUID buildingId = AdministratorOfTheTestBuilding.BUILDING_ID;
+        UUID residentId = UUID.randomUUID();
+        when(buildingService.listResidents(BuildingFixtures.ADMINISTRATOR_ID, buildingId)).thenReturn(List.of(
+                new BuildingResident(buildingId, residentId, OccupancyType.TENANT, UUID.randomUUID(),
+                        java.time.Instant.parse("2026-11-28T06:00:00Z"))));
+
+        mockMvc.perform(get("/api/v1/buildings/{buildingId}/residents", buildingId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].userId").value(residentId.toString()))
+                .andExpect(jsonPath("$[0].occupancy").value("TENANT"))
+                .andExpect(jsonPath("$[0].joinedAt").value("2026-11-28T06:00:00Z"));
     }
 
     @Test
