@@ -151,6 +151,12 @@ public class BuildingApplicationService {
         return invitationRepository.findByBuildingId(building.getId());
     }
 
+    /** Lists resident memberships of one of the administrator's buildings, oldest first. */
+    public List<BuildingResident> listResidents(UUID administratorId, UUID buildingId) {
+        Building building = administeredBuilding(administratorId, buildingId);
+        return residentRepository.findByBuildingId(building.getId());
+    }
+
     /**
      * The resident accepts an invitation with its token (US06). In one transaction the invitation is marked as used,
      * the resident joins the building and ResidentJoinedBuilding is stored in the outbox. Accepting again with the

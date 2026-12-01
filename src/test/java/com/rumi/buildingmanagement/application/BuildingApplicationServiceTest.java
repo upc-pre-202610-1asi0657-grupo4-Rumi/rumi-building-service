@@ -274,6 +274,35 @@ class BuildingApplicationServiceTest {
                 .isInstanceOf(BuildingNotFoundException.class);
     }
 
+    @Test
+    void listsResidentsOnlyForTheBuildingAdministrator() {
+        Building building = service.registerBuilding(BuildingFixtures.pendingBuilding());
+        Building other = service.registerBuilding(BuildingFixtures.pendingBuilding());
+        service.acceptInvitation(RESIDENT_ID,
+                service.inviteResident(BuildingFixtures.ADMINISTRATOR_ID, building.getId(), OccupancyType.TENANT)
+                        .token());
+        service.acceptInvitation(UUID.randomUUID(),
+                service.inviteResident(BuildingFixtures.ADMINISTRATOR_ID, other.getId(), OccupancyType.OWNER)
+                        .token());
+
+        assertThat(service.listResidents(BuildingFixtures.ADMINISTRATOR_ID, building.getId()))
+                .extracting(BuildingResident::userId).containsExactly(RESIDENT_ID);
+    }
+
+    @Test
+    void anotherAdministratorCannotListBuildingResidents() {
+        Building building = service.registerBuilding(BuildingFixtures.pendingBuilding());
+
+        assertThatThrownBy(() -> service.listResidents(STRANGER_ID, building.getId()))
+                .isInstanceOf(NotBuildingAdministratorException.class);
+    }
+
+    @Test
+    void cannotListResidentsOfAnUnknownBuilding() {
+        assertThatThrownBy(() -> service.listResidents(BuildingFixtures.ADMINISTRATOR_ID, UUID.randomUUID()))
+                .isInstanceOf(BuildingNotFoundException.class);
+    }
+
     // --- Accepting an invitation
 
     private static final UUID RESIDENT_ID = UUID.fromString("d4e5f6a7-b8c9-4d0e-9f1a-2b3c4d5e6f70");

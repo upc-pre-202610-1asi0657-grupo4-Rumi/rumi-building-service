@@ -55,6 +55,7 @@ class BuildingAuthorizationTest {
         mockMvc.perform(get("/api/v1/buildings")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/buildings/{id}", OWN_BUILDING)).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/buildings/{id}/sensors", OWN_BUILDING)).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/buildings/{id}/residents", OWN_BUILDING)).andExpect(status().isUnauthorized());
         mockMvc.perform(post("/api/v1/buildings/{id}/sensors", OWN_BUILDING)
                 .contentType(MediaType.APPLICATION_JSON).content(SENSOR_JSON)).andExpect(status().isUnauthorized());
         mockMvc.perform(patch("/api/v1/sensors/{id}/status", UUID.randomUUID())
@@ -82,6 +83,8 @@ class BuildingAuthorizationTest {
         mockMvc.perform(as("ADMINISTRATOR", get("/api/v1/buildings/{id}", OTHER_BUILDING)))
                 .andExpect(status().isForbidden());
         mockMvc.perform(as("RESIDENT", get("/api/v1/buildings/{id}/sensors", OTHER_BUILDING)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(as("RESIDENT", get("/api/v1/buildings/{id}/residents", OWN_BUILDING)))
                 .andExpect(status().isForbidden());
         mockMvc.perform(as("ADMINISTRATOR", post("/api/v1/buildings/{id}/sensors", OTHER_BUILDING))
                         .contentType(MediaType.APPLICATION_JSON).content(SENSOR_JSON))
@@ -119,6 +122,8 @@ class BuildingAuthorizationTest {
         mockMvc.perform(withHeaders("PLATFORM_ADMIN", get("/api/v1/buildings/{id}", OWN_BUILDING)))
                 .andExpect(status().isForbidden());
         mockMvc.perform(withHeaders("PLATFORM_ADMIN", get("/api/v1/buildings"))).andExpect(status().isForbidden());
+        mockMvc.perform(withHeaders("PLATFORM_ADMIN", get("/api/v1/buildings/{id}/residents", OWN_BUILDING)))
+                .andExpect(status().isForbidden());
     }
 
     /** A user of OWN_BUILDING with that role. */

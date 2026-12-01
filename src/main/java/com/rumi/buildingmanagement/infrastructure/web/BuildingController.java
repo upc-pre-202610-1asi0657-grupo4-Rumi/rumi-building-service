@@ -2,6 +2,7 @@ package com.rumi.buildingmanagement.infrastructure.web;
 
 import com.rumi.buildingmanagement.application.BuildingApplicationService;
 import com.rumi.buildingmanagement.domain.model.Building;
+import com.rumi.buildingmanagement.infrastructure.web.dto.BuildingResidentSummaryDto;
 import com.rumi.buildingmanagement.infrastructure.web.dto.BuildingRequestDto;
 import com.rumi.buildingmanagement.infrastructure.web.dto.BuildingResponseDto;
 import io.swagger.v3.oas.annotations.Operation;
@@ -150,6 +151,24 @@ public class BuildingController {
         return buildingService.listBuildings(administratorUserId).stream()
                 .filter(building -> user.isMemberOf(building.getId()))
                 .map(mapper::toResponse)
+                .toList();
+    }
+
+    @Operation(summary = "List the residents of a building",
+            description = "Returns resident ids, occupancy and join time, oldest first. Only the administrator of the "
+                    + "building can read this list; the API gateway also restricts this route to ADMINISTRATOR.")
+    @ApiResponse(responseCode = "200", description = "Residents found (possibly none)",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    array = @ArraySchema(schema = @Schema(implementation = BuildingResidentSummaryDto.class))))
+    @ApiResponse(responseCode = "403", description = "The signed-in administrator does not administer this building")
+    @ApiResponse(responseCode = "404", description = "No building has that identifier")
+    @GetMapping("/{buildingId}/residents")
+    public List<BuildingResidentSummaryDto> listResidents(
+            @Parameter(hidden = true) @CurrentAdministratorId UUID administratorUserId,
+            @Parameter(description = "Identifier of the building") @PathVariable UUID buildingId
+    ) {
+        return buildingService.listResidents(administratorUserId, buildingId).stream()
+                .map(BuildingResidentSummaryDto::from)
                 .toList();
     }
 

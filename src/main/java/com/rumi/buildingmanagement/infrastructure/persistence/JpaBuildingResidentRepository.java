@@ -5,6 +5,7 @@ import com.rumi.buildingmanagement.domain.repository.BuildingResidentRepository;
 import org.springframework.stereotype.Repository;
 
 import java.util.Optional;
+import java.util.List;
 import java.util.UUID;
 
 @Repository
@@ -19,6 +20,12 @@ public class JpaBuildingResidentRepository implements BuildingResidentRepository
     @Override
     public Optional<BuildingResident> find(UUID buildingId, UUID userId) {
         return springDataRepository.findById(new BuildingResidentJpaEntity.Key(buildingId, userId)).map(this::toDomain);
+    }
+
+    @Override
+    public List<BuildingResident> findByBuildingId(UUID buildingId) {
+        return springDataRepository.findByBuildingIdOrderByJoinedAtAscUserIdAsc(buildingId).stream()
+                .map(this::toDomain).toList();
     }
 
     /** Flushes at once, so that a duplicate membership fails here, on the primary key. */
